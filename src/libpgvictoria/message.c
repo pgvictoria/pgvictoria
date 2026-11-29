@@ -1010,11 +1010,30 @@ pgvictoria_has_message(char type, void* data, size_t data_size)
 {
    size_t offset;
 
+   if (data == NULL)
+   {
+      return false;
+   }
+
    offset = 0;
 
    while (offset < data_size)
    {
-      char t = (char)pgvictoria_read_byte(data + offset);
+      char t;
+      int m_length;
+
+      if (offset + 5 > data_size)
+      {
+         return false;
+      }
+
+      t = (char)pgvictoria_read_byte(data + offset);
+      m_length = pgvictoria_read_int32(data + offset + 1);
+
+      if (m_length < 4 || (size_t)m_length > data_size - offset - 1)
+      {
+         return false;
+      }
 
       if (type == t)
       {
@@ -1030,8 +1049,7 @@ pgvictoria_has_message(char type, void* data, size_t data_size)
       }
       else
       {
-         offset += 1;
-         offset += pgvictoria_read_int32(data + offset);
+         offset += 1 + (size_t)m_length;
       }
    }
 
