@@ -272,3 +272,142 @@ cleanup:
    free(s);
    MCTF_FINISH();
 }
+
+MCTF_TEST(test_utils_starts_with_and_ends_with)
+{
+   MCTF_ASSERT(pgvictoria_starts_with("pgvictoria_metric", "pgvictoria"), cleanup, "should start with 'pgvictoria'");
+   MCTF_ASSERT(!pgvictoria_starts_with("metric_pgvictoria", "pgvictoria"), cleanup, "should not start with 'pgvictoria'");
+   MCTF_ASSERT(pgvictoria_starts_with("abc", ""), cleanup, "every string starts with empty prefix");
+   MCTF_ASSERT(pgvictoria_starts_with("abc", "abc"), cleanup, "string starts with itself");
+   MCTF_ASSERT(!pgvictoria_starts_with("ab", "abc"), cleanup, "shorter string cannot start with longer prefix");
+   MCTF_ASSERT(!pgvictoria_starts_with(NULL, "abc"), cleanup, "NULL string should return false");
+   MCTF_ASSERT(!pgvictoria_starts_with("abc", NULL), cleanup, "NULL prefix should return false");
+   MCTF_ASSERT(!pgvictoria_starts_with(NULL, NULL), cleanup, "NULL string and prefix should return false");
+
+   MCTF_ASSERT(pgvictoria_ends_with("file.conf", ".conf"), cleanup, "should end with '.conf'");
+   MCTF_ASSERT(!pgvictoria_ends_with("file.conf", ".yaml"), cleanup, "should not end with '.yaml'");
+   MCTF_ASSERT(pgvictoria_ends_with("abc", ""), cleanup, "every string ends with empty suffix");
+   MCTF_ASSERT(pgvictoria_ends_with("abc", "abc"), cleanup, "string ends with itself");
+   MCTF_ASSERT(!pgvictoria_ends_with("ab", "abc"), cleanup, "shorter string cannot end with longer suffix");
+   MCTF_ASSERT(!pgvictoria_ends_with(NULL, ".conf"), cleanup, "NULL string should return false");
+   MCTF_ASSERT(!pgvictoria_ends_with("file.conf", NULL), cleanup, "NULL suffix should return false");
+   MCTF_ASSERT(!pgvictoria_ends_with(NULL, NULL), cleanup, "NULL string and suffix should return false");
+
+cleanup:
+   MCTF_FINISH();
+}
+
+MCTF_TEST(test_utils_contains)
+{
+   MCTF_ASSERT(pgvictoria_contains("hello world", "world"), cleanup, "should contain 'world'");
+   MCTF_ASSERT(!pgvictoria_contains("hello world", "earth"), cleanup, "should not contain 'earth'");
+   MCTF_ASSERT(pgvictoria_contains("hello", ""), cleanup, "should contain empty string");
+   MCTF_ASSERT(!pgvictoria_contains(NULL, "hello"), cleanup, "NULL string should return false");
+   MCTF_ASSERT(!pgvictoria_contains("hello", NULL), cleanup, "NULL search string should return false");
+   MCTF_ASSERT(!pgvictoria_contains(NULL, NULL), cleanup, "NULL inputs should return false");
+
+cleanup:
+   MCTF_FINISH();
+}
+
+MCTF_TEST(test_utils_remove_prefix_and_suffix)
+{
+   char* res = NULL;
+
+   MCTF_ASSERT_PTR_NULL(pgvictoria_remove_prefix(NULL, "http://"), cleanup, "NULL input should return NULL");
+   MCTF_ASSERT_PTR_NULL(pgvictoria_remove_suffix(NULL, ".conf"), cleanup, "NULL input should return NULL");
+
+   res = pgvictoria_remove_prefix("https://example.com", NULL);
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "NULL prefix should return copy");
+   MCTF_ASSERT_STR_EQ(res, "https://example.com", cleanup, "NULL prefix mismatch");
+   free(res);
+   res = NULL;
+
+   res = pgvictoria_remove_prefix("https://example.com", "https://");
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "matching prefix should return suffix");
+   MCTF_ASSERT_STR_EQ(res, "example.com", cleanup, "prefix removal mismatch");
+   free(res);
+   res = NULL;
+
+   res = pgvictoria_remove_prefix("https://", "https://");
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "exact prefix match should return empty string");
+   MCTF_ASSERT_STR_EQ(res, "", cleanup, "exact prefix match mismatch");
+   free(res);
+   res = NULL;
+
+   /* Verify non-matching prefix does not enter an infinite loop */
+   res = pgvictoria_remove_prefix("example.com", "https://");
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "non-matching prefix should return copy");
+   MCTF_ASSERT_STR_EQ(res, "example.com", cleanup, "non-matching prefix mismatch");
+   free(res);
+   res = NULL;
+
+   /* Verify partial prefix match does not improperly truncate */
+   res = pgvictoria_remove_prefix("hero", "hello");
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "partial non-matching prefix should return copy");
+   MCTF_ASSERT_STR_EQ(res, "hero", cleanup, "partial non-matching prefix mismatch");
+   free(res);
+   res = NULL;
+
+   res = pgvictoria_remove_suffix("file.conf", NULL);
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "NULL suffix should return copy");
+   MCTF_ASSERT_STR_EQ(res, "file.conf", cleanup, "NULL suffix mismatch");
+   free(res);
+   res = NULL;
+
+   res = pgvictoria_remove_suffix("file.conf", ".conf");
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "matching suffix should return prefix");
+   MCTF_ASSERT_STR_EQ(res, "file", cleanup, "suffix removal mismatch");
+   free(res);
+   res = NULL;
+
+cleanup:
+   free(res);
+   MCTF_FINISH();
+}
+
+MCTF_TEST(test_utils_remove_first_and_last)
+{
+   char* s = NULL;
+   char* res = NULL;
+
+   MCTF_ASSERT_PTR_NULL(pgvictoria_remove_first(NULL), cleanup, "NULL remove_first should return NULL");
+   MCTF_ASSERT_PTR_NULL(pgvictoria_remove_last(NULL), cleanup, "NULL remove_last should return NULL");
+
+   s = strdup("");
+   res = pgvictoria_remove_first(s);
+   s = NULL;
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "empty string remove_first should return allocated empty string");
+   MCTF_ASSERT_STR_EQ(res, "", cleanup, "empty string mismatch");
+   free(res);
+   res = NULL;
+
+   s = strdup("");
+   res = pgvictoria_remove_last(s);
+   s = NULL;
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "empty string remove_last should return allocated empty string");
+   MCTF_ASSERT_STR_EQ(res, "", cleanup, "empty string mismatch");
+   free(res);
+   res = NULL;
+
+   s = strdup("hello");
+   res = pgvictoria_remove_first(s);
+   s = NULL;
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "remove_first returned NULL");
+   MCTF_ASSERT_STR_EQ(res, "ello", cleanup, "remove_first mismatch");
+   free(res);
+   res = NULL;
+
+   s = strdup("hello");
+   res = pgvictoria_remove_last(s);
+   s = NULL;
+   MCTF_ASSERT_PTR_NONNULL(res, cleanup, "remove_last returned NULL");
+   MCTF_ASSERT_STR_EQ(res, "hell", cleanup, "remove_last mismatch");
+   free(res);
+   res = NULL;
+
+cleanup:
+   free(s);
+   free(res);
+   MCTF_FINISH();
+}
