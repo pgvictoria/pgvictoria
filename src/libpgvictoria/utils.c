@@ -1040,33 +1040,34 @@ char*
 pgvictoria_remove_prefix(char* orig, char* prefix)
 {
    char* res = NULL;
-   int idx = 0;
-   int len1 = strlen(orig);
-   int len2 = strlen(prefix);
-   int len = 0;
+   size_t len1 = 0;
+   size_t len2 = 0;
+   size_t len = 0;
+
    if (orig == NULL)
    {
       return NULL;
    }
+
    // make a copy of the original one
-   if (prefix == NULL)
+   if (prefix == NULL || !strcmp(orig, "") || !pgvictoria_starts_with(orig, prefix))
    {
       res = pgvictoria_append(res, orig);
       return res;
    }
-   while (idx < len1 && idx < len2)
-   {
-      if (orig[idx] == prefix[idx])
-      {
-         idx++;
-      }
-   }
-   len = len1 - idx + 1;
+
+   len1 = strlen(orig);
+   len2 = strlen(prefix);
+   len = len1 - len2 + 1;
    res = malloc(len);
+   if (res == NULL)
+   {
+      return NULL;
+   }
    res[len - 1] = 0;
    if (len > 1)
    {
-      strcpy(res, orig + idx);
+      memcpy(res, orig + len2, len - 1);
    }
    return res;
 }
@@ -2027,7 +2028,7 @@ error:
 bool
 pgvictoria_starts_with(char* str, char* prefix)
 {
-   if (str == NULL)
+   if (str == NULL || prefix == NULL)
    {
       return false;
    }
@@ -2037,8 +2038,8 @@ pgvictoria_starts_with(char* str, char* prefix)
 bool
 pgvictoria_ends_with(char* str, char* suffix)
 {
-   int str_len;
-   int suffix_len;
+   size_t str_len;
+   size_t suffix_len;
 
    if (str != NULL && suffix != NULL)
    {
@@ -2054,6 +2055,10 @@ pgvictoria_ends_with(char* str, char* suffix)
 bool
 pgvictoria_contains(char* str, char* s)
 {
+   if (str == NULL || s == NULL)
+   {
+      return false;
+   }
    return strstr(str, s) != NULL;
 }
 
@@ -2061,16 +2066,35 @@ char*
 pgvictoria_remove_first(char* str)
 {
    char* new_str = NULL;
+   size_t len;
 
-   new_str = (char*)malloc(strlen(str));
+   if (str == NULL)
+   {
+      return NULL;
+   }
+
+   len = strlen(str);
+   if (len == 0)
+   {
+      free(str);
+      new_str = (char*)malloc(1);
+      if (new_str == NULL)
+      {
+         return NULL;
+      }
+      new_str[0] = '\0';
+      return new_str;
+   }
+
+   new_str = (char*)malloc(len);
 
    if (new_str == NULL)
    {
       goto error;
    }
 
-   memset(new_str, 0, strlen(str));
-   memcpy(new_str, str + 1, strlen(str) - 1);
+   memset(new_str, 0, len);
+   memcpy(new_str, str + 1, len - 1);
 
    free(str);
 
@@ -2085,16 +2109,35 @@ char*
 pgvictoria_remove_last(char* str)
 {
    char* new_str = NULL;
+   size_t len;
 
-   new_str = (char*)malloc(strlen(str));
+   if (str == NULL)
+   {
+      return NULL;
+   }
+
+   len = strlen(str);
+   if (len == 0)
+   {
+      free(str);
+      new_str = (char*)malloc(1);
+      if (new_str == NULL)
+      {
+         return NULL;
+      }
+      new_str[0] = '\0';
+      return new_str;
+   }
+
+   new_str = (char*)malloc(len);
 
    if (new_str == NULL)
    {
       goto error;
    }
 
-   memset(new_str, 0, strlen(str));
-   memcpy(new_str, str, strlen(str) - 1);
+   memset(new_str, 0, len);
+   memcpy(new_str, str, len - 1);
 
    free(str);
 
