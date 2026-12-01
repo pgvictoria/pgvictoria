@@ -911,7 +911,7 @@ pgvictoria_suggest_mode(int server, enum pgvictoria_db_workload_type type, int c
       }
       if (autovacuum_work_mem_val > 0)
       {
-         fprintf(f, "autovacuum_work_mem = %" PRIu64 "%s\n", autovacuum_work_mem_val, maintenance_work_mem_unit);
+         fprintf(f, "autovacuum_work_mem = %" PRIu64 "%s\n", autovacuum_work_mem_val, autovacuum_work_mem_unit);
       }
       if (io_method != NULL)
       {
