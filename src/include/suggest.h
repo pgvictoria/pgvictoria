@@ -302,6 +302,15 @@ double suggested_random_page_cost(enum pgvictoria_disk_type disk_type, enum pgvi
 int suggested_effective_io_concurrency(enum pgvictoria_os_type os_type, enum pgvictoria_disk_type disk_type);
 
 /**
+ * Convert a size in bytes to the largest PostgreSQL memory unit (GB, MB or kB)
+ * that divides it exactly
+ * @param value The size in bytes
+ * @param unit The selected unit
+ * @return The size expressed in that unit
+ */
+uint64_t calculations_gb_or_mb_or_kb_unit(uint64_t value, const char **unit);
+
+/**
  * Suggested PostgreSQL Configuration
  * @param server The server index
  * @param type The database workload type
