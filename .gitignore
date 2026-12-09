@@ -1,6 +1,7 @@
 .bundle/
 _site/
 build/
+build*/
 vendor/
 .vscode/
 .cache
