@@ -130,6 +130,7 @@ trim_and_extract_key_value(char* line, char* key, char* value)
    char* end_val;
    int key_len;
    int val_len;
+   bool is_quoted = false;
    /* Skip leading whitespace */
    while (*p == ' ' || *p == '\t')
    {
@@ -177,6 +178,7 @@ trim_and_extract_key_value(char* line, char* key, char* value)
    if (*p == '\'' || *p == '\"')
    {
       char quote_char = *p;
+      is_quoted = true;
       start_val = p + 1;
       p++;
       while (*p && *p != quote_char && *p != '\r' && *p != '\n')
@@ -200,7 +202,7 @@ trim_and_extract_key_value(char* line, char* key, char* value)
    }
 
    val_len = end_val - start_val;
-   if (val_len <= 0)
+   if (val_len < 0 || (!is_quoted && val_len == 0))
    {
       return -1;
    }
@@ -208,7 +210,10 @@ trim_and_extract_key_value(char* line, char* key, char* value)
    {
       return -5;
    }
-   memcpy(value, start_val, val_len);
+   if (val_len > 0)
+   {
+      memcpy(value, start_val, val_len);
+   }
    value[val_len] = '\0';
 
    return 0;
