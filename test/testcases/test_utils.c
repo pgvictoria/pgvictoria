@@ -27,11 +27,15 @@
  *
  */
 #include <pgvictoria.h>
+#include <json.h>
 #include <mctf.h>
+#include <message.h>
 #include <utils.h>
 
+#include <fcntl.h>
 #include <limits.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -270,5 +274,100 @@ MCTF_TEST(test_utils_append_bool)
 
 cleanup:
    free(s);
+   MCTF_FINISH();
+}
+
+MCTF_TEST(test_utils_json_reader_init_error_cleanup)
+{
+   char path[] = "/tmp/pgvictoria_json_reader_XXXXXX";
+   struct json_reader* reader = NULL;
+   FILE* file = NULL;
+   int fd = -1;
+   int fd_before = -1;
+   int fd_after = -1;
+
+   fd = mkstemp(path);
+   MCTF_ASSERT(fd != -1, cleanup, "could not create temporary json file");
+   file = fdopen(fd, "w");
+   MCTF_ASSERT(file != NULL, cleanup, "could not open temporary json file");
+   fd = -1;
+   fprintf(file, "[");
+   fclose(file);
+   file = NULL;
+
+   fd_before = open("/dev/null", O_RDONLY);
+   MCTF_ASSERT(fd_before >= 0, cleanup, "failed to open /dev/null before");
+   close(fd_before);
+
+   MCTF_ASSERT(pgvictoria_json_reader_init(path, &reader) != 0, cleanup, "truncated array should fail");
+   MCTF_ASSERT_PTR_NULL(reader, cleanup, "reader must be NULL on failure");
+
+   fd_after = open("/dev/null", O_RDONLY);
+   MCTF_ASSERT(fd_after >= 0, cleanup, "failed to open /dev/null after");
+   close(fd_after);
+   MCTF_ASSERT_INT_EQ(fd_after, fd_before, cleanup, "file descriptor leaked on error");
+
+   MCTF_ASSERT(pgvictoria_json_reader_init(NULL, &reader) != 0, cleanup, "NULL path should fail");
+   MCTF_ASSERT_PTR_NULL(reader, cleanup, "reader must be NULL on NULL path");
+
+cleanup:
+   if (file != NULL)
+   {
+      fclose(file);
+   }
+   else if (fd != -1)
+   {
+      close(fd);
+   }
+   pgvictoria_json_reader_close(reader);
+   unlink(path);
+   MCTF_FINISH();
+}
+
+MCTF_TEST(test_utils_extract_message_from_data_bounds)
+{
+   /* 1. Valid: 'A' (length 4) followed by 'Z' (length 5, body 'I') */
+   unsigned char valid[] = {'A', 0, 0, 0, 4, 'Z', 0, 0, 0, 5, 'I'};
+   /* 2. Truncated header: 'A' (length 4) followed by incomplete 2-byte tail */
+   unsigned char trunc_hdr[] = {'A', 0, 0, 0, 4, 'Z', 0};
+   /* 3. Overlong length: 'Z' claims 100 bytes in a 10-byte buffer */
+   unsigned char overlong[] = {'Z', 0, 0, 0, 100, 'x', 'x', 'x', 'x', 'x'};
+   /* 4. Negative length (-1) on non-matching type: must not infinite-loop */
+   unsigned char neg_len[] = {'A', 0xff, 0xff, 0xff, 0xff, 'Z', 0, 0, 0, 4};
+   /* 5. Short length (0..3) on non-matching type: must be rejected */
+   unsigned char short_len[] = {'A', 0, 0, 0, 2, 'Z', 0, 0, 0, 4};
+   struct message* extracted = NULL;
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_extract_message_from_data('Z', NULL, 0, &extracted), 1, cleanup, "NULL data must fail");
+   MCTF_ASSERT_PTR_NULL(extracted, cleanup, "nothing should be extracted from NULL");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_extract_message_from_data('Z', valid, sizeof(valid), &extracted), 0, cleanup, "valid message should extract");
+   MCTF_ASSERT_PTR_NONNULL(extracted, cleanup, "extracted message should be non-NULL");
+   MCTF_ASSERT_INT_EQ((int)extracted->length, 6, cleanup, "extracted length should be 6");
+   MCTF_ASSERT(((char*)extracted->data)[5] == 'I', cleanup, "extracted payload should match");
+   pgvictoria_free_message(extracted);
+   extracted = NULL;
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_extract_message_from_data('Z', trunc_hdr, sizeof(trunc_hdr), &extracted), 1, cleanup, "truncated header must be rejected");
+   MCTF_ASSERT_PTR_NULL(extracted, cleanup, "nothing should be extracted on truncated header");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_extract_message_from_data('Z', overlong, sizeof(overlong), &extracted), 1, cleanup, "overlong length must be rejected");
+   MCTF_ASSERT_PTR_NULL(extracted, cleanup, "nothing should be extracted on overlong length");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_extract_message_from_data('Z', neg_len, sizeof(neg_len), &extracted), 1, cleanup, "negative length must be rejected");
+   MCTF_ASSERT_PTR_NULL(extracted, cleanup, "nothing should be extracted on negative length");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_extract_message_from_data('Z', short_len, sizeof(short_len), &extracted), 1, cleanup, "short length (0..3) must be rejected");
+   MCTF_ASSERT_PTR_NULL(extracted, cleanup, "nothing should be extracted on short length");
+
+   MCTF_ASSERT(!pgvictoria_has_message('Z', NULL, 0), cleanup, "has_message on NULL must return false");
+   MCTF_ASSERT(pgvictoria_has_message('Z', valid, sizeof(valid)), cleanup, "has_message on valid buffer must return true");
+   MCTF_ASSERT(!pgvictoria_has_message('Z', trunc_hdr, sizeof(trunc_hdr)), cleanup, "has_message on truncated header must return false");
+   MCTF_ASSERT(!pgvictoria_has_message('Z', overlong, sizeof(overlong)), cleanup, "has_message on overlong length must return false");
+   MCTF_ASSERT(!pgvictoria_has_message('Z', neg_len, sizeof(neg_len)), cleanup, "has_message on negative length must return false");
+   MCTF_ASSERT(!pgvictoria_has_message('Z', short_len, sizeof(short_len)), cleanup, "has_message on short length (0..3) must return false");
+
+cleanup:
+   pgvictoria_free_message(extracted);
    MCTF_FINISH();
 }

@@ -45,6 +45,7 @@
 #include <arpa/inet.h>
 #include <net/if.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -206,16 +207,32 @@ pgvictoria_bind_unix_socket(char* directory, char* file, int* fd)
       goto error;
    }
 
+   /* The management socket is unauthenticated, so only the owner may connect */
+   if (chmod(&buf[0], S_IRUSR | S_IWUSR) == -1)
+   {
+      pgvictoria_log_error("pgvictoria_bind_unix_socket: chmod: %s/%s %s", directory, file, strerror(errno));
+      errno = 0;
+      unlink(&buf[0]);
+      goto error;
+   }
+
    if (listen(*fd, config->backlog) == -1)
    {
       pgvictoria_log_error("pgvictoria_bind_unix_socket: listen: %s/%s %s", directory, file, strerror(errno));
       errno = 0;
+      unlink(&buf[0]);
       goto error;
    }
 
    return 0;
 
 error:
+
+   if (*fd != -1)
+   {
+      pgvictoria_disconnect(*fd);
+      *fd = -1;
+   }
 
    return 1;
 }

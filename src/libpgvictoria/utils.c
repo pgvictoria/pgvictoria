@@ -3803,19 +3803,51 @@ pgvictoria_extract_message_from_data(char type, void* data, size_t data_size, st
    int m_length;
    struct message* result = NULL;
 
+   if (extracted != NULL)
+   {
+      *extracted = NULL;
+   }
+
+   if (data == NULL || extracted == NULL)
+   {
+      return 1;
+   }
+
    offset = 0;
-   *extracted = NULL;
 
    while (result == NULL && offset < data_size)
    {
+      /* Need at least a 1-byte type and a 4-byte length before reading either. */
+      if (offset + 5 > data_size)
+      {
+         break;
+      }
+
       char t = (char)pgvictoria_read_byte(data + offset);
+
+      m_length = pgvictoria_read_int32(data + offset + 1);
+
+      /* The length field includes itself (4 bytes), so it can never be less
+       * than 4, and offset + 1 + m_length can never run past data_size.
+       * Check against remaining bytes to avoid size_t addition overflow. */
+      if (m_length < 4 || (size_t)m_length > data_size - offset - 1)
+      {
+         break;
+      }
 
       if (type == t)
       {
-         m_length = pgvictoria_read_int32(data + offset + 1);
-
          result = (struct message*)malloc(sizeof(struct message));
+         if (result == NULL)
+         {
+            return 1;
+         }
          m_data = aligned_alloc((size_t)ALIGNMENT_SIZE, pgvictoria_get_aligned_size(1 + m_length));
+         if (m_data == NULL)
+         {
+            free(result);
+            return 1;
+         }
 
          memcpy(m_data, data + offset, 1 + m_length);
 
@@ -3837,8 +3869,7 @@ pgvictoria_extract_message_from_data(char type, void* data, size_t data_size, st
             pgvictoria_log_notice_response_message(warning_msg);
             pgvictoria_free_message(warning_msg);
          }
-         offset += 1;
-         offset += pgvictoria_read_int32(data + offset);
+         offset += 1 + (size_t)m_length;
       }
    }
 
