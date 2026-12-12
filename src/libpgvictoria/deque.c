@@ -184,6 +184,10 @@ pgvictoria_deque_poll(struct deque* deque, char** tag)
    {
       *tag = head->tag;
    }
+   else
+   {
+      free(head->tag);
+   }
    free(head);
 
    data = pgvictoria_value_data(val);
@@ -219,6 +223,10 @@ pgvictoria_deque_poll_last(struct deque* deque, char** tag)
    if (tag != NULL)
    {
       *tag = tail->tag;
+   }
+   else
+   {
+      free(tail->tag);
    }
    free(tail);
 
