@@ -29,6 +29,7 @@
 
 #include <pgvictoria.h>
 #include <configuration.h>
+#include <logging.h>
 #include <mctf.h>
 #include <tscommon.h>
 
@@ -259,5 +260,112 @@ cleanup:
    unlink(tmp_path);
    rmdir(tmp_path);
    unlink(path);
+   MCTF_FINISH();
+}
+
+static int
+read_log_rotation_size(const char* value, int initial, int* out_size)
+{
+   char path[] = "/tmp/pgvictoria_bytes_test_XXXXXX";
+   struct main_configuration* config = NULL;
+   FILE* f = NULL;
+   int fd = -1;
+   int rc = 1;
+
+   *out_size = initial;
+
+   config = (struct main_configuration*)calloc(1, sizeof(struct main_configuration));
+   if (config == NULL)
+   {
+      return 1;
+   }
+   pgvictoria_init_main_configuration(config);
+   config->common.log_rotation_size = initial;
+
+   fd = mkstemp(path);
+   if (fd == -1)
+   {
+      goto cleanup;
+   }
+   f = fdopen(fd, "w");
+   if (f == NULL)
+   {
+      close(fd);
+      unlink(path);
+      goto cleanup;
+   }
+   fprintf(f, "[pgvictoria]\n");
+   fprintf(f, "log_rotation_size = %s\n", value);
+   fclose(f);
+   f = NULL;
+
+   rc = pgvictoria_read_main_configuration(config, path);
+   *out_size = config->common.log_rotation_size;
+   unlink(path);
+
+cleanup:
+   free(config);
+   return rc;
+}
+
+MCTF_TEST(test_configuration_accept_bytes)
+{
+   struct
+   {
+      const char* input;
+      int expected;
+   } cases[] = {
+      {"0", 0},
+      {"512", 512},
+      {"512b", 512},
+      {"2k", 2 * 1024},
+      {"2KB", 2 * 1024},
+      {"4M", 4 * 1024 * 1024},
+      {"4mb", 4 * 1024 * 1024},
+      {"1G", 1024 * 1024 * 1024},
+      {"1GB", 1024 * 1024 * 1024},
+      {"2147483647", 2147483647},
+   };
+   int size = 0;
+
+   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+   {
+      MCTF_ASSERT_INT_EQ(read_log_rotation_size(cases[i].input, 12345, &size), 0, cleanup,
+                         "reading valid log_rotation_size=%s failed", cases[i].input);
+      MCTF_ASSERT_INT_EQ(size, cases[i].expected, cleanup,
+                         "log_rotation_size mismatch for %s", cases[i].input);
+   }
+
+cleanup:
+   MCTF_FINISH();
+}
+
+MCTF_TEST(test_configuration_reject_invalid_bytes)
+{
+   const char* invalid_inputs[] = {
+      "10x",
+      "10TB",
+      "10foo",
+      "10MBB",
+      "10BB",
+      "10M5",
+      "M10",
+      "9G",
+      "99999999999",
+      "-1M",
+      "10 M",
+      "abc",
+   };
+   int size = 0;
+
+   for (size_t i = 0; i < sizeof(invalid_inputs) / sizeof(invalid_inputs[0]); i++)
+   {
+      MCTF_ASSERT_INT_EQ(read_log_rotation_size(invalid_inputs[i], 12345, &size), 0, cleanup,
+                         "reading config failed for %s", invalid_inputs[i]);
+      MCTF_ASSERT_INT_EQ(size, PGVICTORIA_LOGGING_ROTATION_DISABLED, cleanup,
+                         "invalid log_rotation_size=%s should reset to default", invalid_inputs[i]);
+   }
+
+cleanup:
    MCTF_FINISH();
 }
