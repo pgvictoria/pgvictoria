@@ -37,6 +37,7 @@ jobs:
             echo "Please run './clang-format.sh' and commit the changes."
             exit 1
           fi
+
   build-linux:
     runs-on: ubuntu-latest
 
@@ -53,18 +54,27 @@ jobs:
         run: |
           sudo apt update -y
           sudo apt install -y \
-          git gcc clang clang-tools cmake make \
-          libev4 libev-dev libssl-dev libsystemd-dev \
-          python3-docutils doxygen
+            git gcc clang clang-tools cmake make \
+            libev4 libev-dev libssl-dev libsystemd-dev \
+            python3-docutils doxygen
 
       - name: Install PostgreSQL
         run: |
-          sudo apt install curl ca-certificates
+          sudo apt install -y curl ca-certificates
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
           sudo sh -c 'echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           sudo apt update
-          sudo apt install -y postgresql-17
+          sudo apt install -y postgresql-17 postgresql-contrib-17 postgresql-server-dev-17
+
+      - name: Configure PostgreSQL
+        run: |
+          sudo -u postgres psql -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements';"
+          sudo pg_ctlcluster 17 main restart
+
+      - name: Enable pg_stat_statements
+        run: |
+          sudo -u postgres psql -d postgres -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"
 
       - name: Set Env Path Variable
         run: |
@@ -75,17 +85,24 @@ jobs:
         run: |
           mkdir -p build
           cd build
+
           if [ "${{ matrix.compiler }}" = "gcc" ]; then
             export CC=/usr/bin/gcc
           else
             export CC=/usr/bin/clang
           fi
+
           if [ "${{ matrix.compiler }}" = "clang" ] && [ "${{ matrix.build_type }}" = "Debug" ]; then
             cmake -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DDOCS=TRUE -Dcheck=TRUE ..
           else
             cmake -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} -DDOCS=FALSE -Dcheck=TRUE ..
           fi
+
           make -j$(nproc)
+
+      - name: Install pgvictoria_ext
+        run: |
+          sudo cmake --install build
 
       - name: Run Tests
         run: |

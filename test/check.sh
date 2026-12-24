@@ -79,7 +79,35 @@ execute_testcases() {
    fi
 }
 
+execute_extension_tests() {
+    if ! grep -Eq '^BUILD_PGVICTORIA_EXT(:[^=]+)?=ON$' "$PROJECT_DIRECTORY/build/CMakeCache.txt"; then
+        echo "Skipping pgvictoria_ext integration tests (extension not enabled)"
+        return
+    fi
+
+    if [ -z "$(find "$PROJECT_DIRECTORY/build/pgvictoria_ext" -name 'pgvictoria_ext.so' -print -quit 2>/dev/null)" ]; then
+        echo "Skipping pgvictoria_ext integration tests (extension not built)"
+        return
+    fi
+
+    echo "Execute pgvictoria_ext integration tests"
+
+    local test_file
+    test_file=$(mktemp /tmp/pgvictoria_ext_test.XXXXXX.sql)
+
+    cp "$PROJECT_DIRECTORY/test/pgvictoria_ext/test_extension.sql" "$test_file"
+    chmod 644 "$test_file"
+
+    sudo -u postgres psql \
+        -d postgres \
+        -v ON_ERROR_STOP=1 \
+        -f "$test_file"
+
+    rm -f "$test_file"
+}
+
 trap cleanup EXIT
 
 do_setup
 execute_testcases "$@"
+execute_extension_tests
