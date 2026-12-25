@@ -17,6 +17,21 @@ endif(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
 
 project(pgvictoria VERSION ${VERSION_STRING} LANGUAGES  C)
 
+find_program(PG_CONFIG_EXECUTABLE pg_config)
+
+if(PG_CONFIG_EXECUTABLE)
+  set(PGVICTORIA_EXT_DEFAULT ON)
+else()
+  set(PGVICTORIA_EXT_DEFAULT OFF)
+endif()
+
+option(BUILD_PGVICTORIA_EXT "Build the PostgreSQL extension" ${PGVICTORIA_EXT_DEFAULT})
+
+if(BUILD_PGVICTORIA_EXT AND NOT PG_CONFIG_EXECUTABLE)
+  message(FATAL_ERROR
+          "BUILD_PGVICTORIA_EXT=ON requires pg_config. Install PostgreSQL development tools or configure with -DBUILD_PGVICTORIA_EXT=OFF.")
+endif()
+
 if (NOT DEFINED DOCS)
   set(DOCS TRUE)
 endif()
@@ -164,6 +179,13 @@ endif()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/src/")
 
 add_subdirectory(src)
+
+if(BUILD_PGVICTORIA_EXT)
+  add_subdirectory(pgvictoria_ext)
+else()
+  message(STATUS "Skipping pgvictoria_ext")
+endif()
+
 add_subdirectory(doc)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test")
   add_subdirectory(test)
