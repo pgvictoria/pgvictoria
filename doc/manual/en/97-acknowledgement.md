@@ -16,6 +16,7 @@ R Sai Pranav <rajasaipranav0@gmail.com>
 youssef-joe <joe92228@gmail.com>
 Salma Abdelhady <salma.abdelhadyx@gmail.com>
 Hardik Kaurani <hardikkaurani1@gmail.com>
+Anirudha98 <173884845+Anirudha98@users.noreply.github.com>
 ```
 
 ## Contributing
