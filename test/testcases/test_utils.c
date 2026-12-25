@@ -549,3 +549,43 @@ cleanup:
    free(res);
    MCTF_FINISH();
 }
+
+MCTF_TEST(test_utils_resolve_path)
+{
+   char* resolved = NULL;
+
+   setenv("PGVICTORIA_TEST_VAR", "/var/lib/pgvictoria", 1);
+   unsetenv("PGVICTORIA_TEST_UNSET_VAR");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_resolve_path("$PGVICTORIA_TEST_VAR", &resolved), 0, cleanup, "bare env var should resolve");
+   MCTF_ASSERT_STR_EQ(resolved, "/var/lib/pgvictoria", cleanup, "bare env var mismatch");
+   free(resolved);
+   resolved = NULL;
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_resolve_path("/prefix$PGVICTORIA_TEST_VAR", &resolved), 0, cleanup, "trailing env var should resolve");
+   MCTF_ASSERT_STR_EQ(resolved, "/prefix/var/lib/pgvictoria", cleanup, "trailing env var mismatch");
+   free(resolved);
+   resolved = NULL;
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_resolve_path("$PGVICTORIA_TEST_VAR/sub", &resolved), 0, cleanup, "leading env var should resolve");
+   MCTF_ASSERT_STR_EQ(resolved, "/var/lib/pgvictoria/sub", cleanup, "leading env var mismatch");
+   free(resolved);
+   resolved = NULL;
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_resolve_path("/prefix/$PGVICTORIA_TEST_UNSET_VAR", &resolved), 1, cleanup, "unset env var should fail");
+   MCTF_ASSERT_PTR_NULL(resolved, cleanup, "resolved should be NULL for an unset env var");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_resolve_path("/prefix$", &resolved), 1, cleanup, "trailing bare $ should fail");
+   MCTF_ASSERT_PTR_NULL(resolved, cleanup, "resolved should be NULL for a trailing bare $");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_resolve_path("path\\", &resolved), 1, cleanup, "trailing backslash should fail");
+   MCTF_ASSERT_PTR_NULL(resolved, cleanup, "resolved should be NULL for a trailing backslash");
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_resolve_path(NULL, &resolved), 1, cleanup, "NULL path should fail");
+   MCTF_ASSERT_PTR_NULL(resolved, cleanup, "resolved should be NULL for a NULL path");
+
+cleanup:
+   unsetenv("PGVICTORIA_TEST_VAR");
+   free(resolved);
+   MCTF_FINISH();
+}

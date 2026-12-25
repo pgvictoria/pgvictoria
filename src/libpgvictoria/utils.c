@@ -3129,7 +3129,7 @@ pgvictoria_resolve_path(char* orig_path, char** new_path)
 
    char* res = NULL;
    char* env_res = NULL;
-   int len = strlen(orig_path);
+   int len = 0;
    int res_len = 0;
    bool double_quote = false;
    bool single_quote = false;
@@ -3142,6 +3142,8 @@ pgvictoria_resolve_path(char* orig_path, char** new_path)
       goto error;
    }
 
+   len = strlen(orig_path);
+
    for (int idx = 0; idx < len; idx++)
    {
       char* ch = NULL;
@@ -3152,17 +3154,17 @@ pgvictoria_resolve_path(char* orig_path, char** new_path)
          in_env = false;
          if (env_res == NULL)
          {
-            return 1;
+            goto error;
          }
          char* env_value = GET_ENV(env_res);
          free(env_res);
+         env_res = NULL;
          if (env_value == NULL)
          {
-            return 1;
+            goto error;
          }
          res = pgvictoria_append(res, env_value);
          res_len += strlen(env_value);
-         env_res = NULL;
       }
 
       if (orig_path[idx] == '\"' && !single_quote)
@@ -3185,7 +3187,7 @@ pgvictoria_resolve_path(char* orig_path, char** new_path)
          }
          else
          {
-            return 1;
+            goto error;
          }
       }
       else if (orig_path[idx] == '$')
@@ -3217,6 +3219,23 @@ pgvictoria_resolve_path(char* orig_path, char** new_path)
       free(ch);
    }
 
+   if (in_env)
+   {
+      if (env_res == NULL)
+      {
+         goto error;
+      }
+      char* env_value = GET_ENV(env_res);
+      free(env_res);
+      env_res = NULL;
+      if (env_value == NULL)
+      {
+         goto error;
+      }
+      res = pgvictoria_append(res, env_value);
+      res_len += strlen(env_value);
+   }
+
    if (res_len > MAX_PATH)
    {
       goto error;
@@ -3225,6 +3244,8 @@ pgvictoria_resolve_path(char* orig_path, char** new_path)
    return 0;
 
 error:
+   free(env_res);
+   free(res);
    return 1;
 }
 
