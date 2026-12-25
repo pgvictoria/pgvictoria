@@ -586,7 +586,7 @@ pgvictoria_get_password(void)
 
    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
 
-   while ((c = getchar()) != '\n' && c != EOF && i < MAX_PASSWORD_LENGTH)
+   while ((c = getchar()) != '\n' && c != EOF && i < MAX_PASSWORD_LENGTH - 1)
    {
       p[i++] = c;
    }
@@ -839,6 +839,13 @@ pgvictoria_mkdir(char* dir)
 {
    char* p;
 
+   /* dir + 1 would run past the terminator for an empty string, and callers
+    * pass allocations that can be NULL. */
+   if (dir == NULL || dir[0] == '\0')
+   {
+      return 1;
+   }
+
    for (p = dir + 1; *p; p++)
    {
       if (*p == '/')
@@ -927,55 +934,57 @@ pgvictoria_append_char(char* orig, char c)
 }
 
 char*
+pgvictoria_append_bytes(char* orig, const char* s, size_t s_length, size_t orig_length)
+{
+   char* n = NULL;
+   if (s == NULL || s_length == 0)
+   {
+      return orig;
+   }
+   n = (char*)realloc(orig, orig_length + s_length + 1);
+   if (n == NULL)
+   {
+      return orig;
+   }
+   memcpy(n + orig_length, s, s_length);
+   n[orig_length + s_length] = '\0';
+   return n;
+}
+
+char*
 pgvictoria_append_int(char* orig, int i)
 {
-   char number[12];
-
-   memset(&number[0], 0, sizeof(number));
-   snprintf(&number[0], 11, "%d", i);
-   orig = pgvictoria_append(orig, number);
-
-   return orig;
+   return pgvictoria_format_and_append(orig, "%d", i);
 }
 
 char*
 pgvictoria_append_ulong(char* orig, unsigned long l)
 {
-   char number[21];
+   return pgvictoria_format_and_append(orig, "%lu", l);
+}
 
-   memset(&number[0], 0, sizeof(number));
-   snprintf(&number[0], 20, "%lu", l);
-   orig = pgvictoria_append(orig, number);
-
-   return orig;
+char*
+pgvictoria_append_ullong(char* orig, unsigned long long l)
+{
+   return pgvictoria_format_and_append(orig, "%llu", l);
 }
 
 char*
 pgvictoria_append_double(char* orig, double d)
 {
-   char number[21];
-
-   memset(&number[0], 0, sizeof(number));
-   snprintf(&number[0], 20, "%lf", d);
-   orig = pgvictoria_append(orig, number);
-
-   return orig;
+   return pgvictoria_format_and_append(orig, "%lf", d);
 }
 
 char*
 pgvictoria_append_double_precision(char* orig, double d, int precision)
 {
-   char number[21];
-
    char* format = NULL;
    format = pgvictoria_append_char(format, '%');
    format = pgvictoria_append_char(format, '.');
    format = pgvictoria_append_int(format, precision);
    format = pgvictoria_append_char(format, 'f');
 
-   memset(&number[0], 0, sizeof(number));
-   snprintf(&number[0], 20, format, d);
-   orig = pgvictoria_append(orig, number);
+   orig = pgvictoria_format_and_append(orig, format, d);
 
    free(format);
 
@@ -1031,33 +1040,34 @@ char*
 pgvictoria_remove_prefix(char* orig, char* prefix)
 {
    char* res = NULL;
-   int idx = 0;
-   int len1 = strlen(orig);
-   int len2 = strlen(prefix);
-   int len = 0;
+   size_t len1 = 0;
+   size_t len2 = 0;
+   size_t len = 0;
+
    if (orig == NULL)
    {
       return NULL;
    }
+
    // make a copy of the original one
-   if (prefix == NULL)
+   if (prefix == NULL || !strcmp(orig, "") || !pgvictoria_starts_with(orig, prefix))
    {
       res = pgvictoria_append(res, orig);
       return res;
    }
-   while (idx < len1 && idx < len2)
-   {
-      if (orig[idx] == prefix[idx])
-      {
-         idx++;
-      }
-   }
-   len = len1 - idx + 1;
+
+   len1 = strlen(orig);
+   len2 = strlen(prefix);
+   len = len1 - len2 + 1;
    res = malloc(len);
+   if (res == NULL)
+   {
+      return NULL;
+   }
    res[len - 1] = 0;
    if (len > 1)
    {
-      strcpy(res, orig + idx);
+      memcpy(res, orig + len2, len - 1);
    }
    return res;
 }
@@ -1460,7 +1470,7 @@ pgvictoria_list_directory(char* directory)
             }
             else
             {
-               pgvictoria_log_debug(current);
+               pgvictoria_log_debug("%s", current);
             }
          }
 
@@ -1568,7 +1578,7 @@ pgvictoria_translate_file_size(uint64_t size)
    char* units[] = {"B", "kB", "MB", "GB", "TB", "PB"};
    int i = 0;
 
-   while (sz >= 1024 && i < 6)
+   while (sz >= 1024 && i < (int)(sizeof(units) / sizeof(units[0])) - 1)
    {
       sz /= 1024.0;
       i++;
@@ -1743,11 +1753,13 @@ pgvictoria_symlink_at_file(char* from, char* to)
 {
    int dirfd;
    int ret;
+   char* from_copy = NULL;
    char* dir_path;
    char* ret_path;
    char absolute_path[MAX_PATH];
 
-   dir_path = dirname(strdup(from));
+   from_copy = pgvictoria_append(from_copy, from);
+   dir_path = dirname(from_copy);
 #ifndef HAVE_OSX
    dirfd = open(dir_path, O_DIRECTORY | O_NOFOLLOW);
 #elif defined(HAVE_OPENBSD)
@@ -1785,7 +1797,7 @@ pgvictoria_symlink_at_file(char* from, char* to)
       ret = 1;
    }
    close(dirfd);
-   free(dir_path);
+   free(from_copy);
 
    return ret;
 }
@@ -1817,11 +1829,12 @@ pgvictoria_get_symlink(char* symlink)
 
    memset(&link[0], 0, sizeof(link));
    size = readlink(symlink, &link[0], sizeof(link));
-   if (size == -1)
+   /* A target that fills the whole buffer may have been truncated */
+   if (size == -1 || (size_t)size == sizeof(link))
    {
       goto error;
    }
-   link[size + 1] = '\0';
+   link[size] = '\0';
 
    if (strlen(&link[0]) == 0)
    {
@@ -2015,7 +2028,7 @@ error:
 bool
 pgvictoria_starts_with(char* str, char* prefix)
 {
-   if (str == NULL)
+   if (str == NULL || prefix == NULL)
    {
       return false;
    }
@@ -2025,8 +2038,8 @@ pgvictoria_starts_with(char* str, char* prefix)
 bool
 pgvictoria_ends_with(char* str, char* suffix)
 {
-   int str_len;
-   int suffix_len;
+   size_t str_len;
+   size_t suffix_len;
 
    if (str != NULL && suffix != NULL)
    {
@@ -2042,6 +2055,10 @@ pgvictoria_ends_with(char* str, char* suffix)
 bool
 pgvictoria_contains(char* str, char* s)
 {
+   if (str == NULL || s == NULL)
+   {
+      return false;
+   }
    return strstr(str, s) != NULL;
 }
 
@@ -2049,16 +2066,35 @@ char*
 pgvictoria_remove_first(char* str)
 {
    char* new_str = NULL;
+   size_t len;
 
-   new_str = (char*)malloc(strlen(str));
+   if (str == NULL)
+   {
+      return NULL;
+   }
+
+   len = strlen(str);
+   if (len == 0)
+   {
+      free(str);
+      new_str = (char*)malloc(1);
+      if (new_str == NULL)
+      {
+         return NULL;
+      }
+      new_str[0] = '\0';
+      return new_str;
+   }
+
+   new_str = (char*)malloc(len);
 
    if (new_str == NULL)
    {
       goto error;
    }
 
-   memset(new_str, 0, strlen(str));
-   memcpy(new_str, str + 1, strlen(str) - 1);
+   memset(new_str, 0, len);
+   memcpy(new_str, str + 1, len - 1);
 
    free(str);
 
@@ -2073,16 +2109,35 @@ char*
 pgvictoria_remove_last(char* str)
 {
    char* new_str = NULL;
+   size_t len;
 
-   new_str = (char*)malloc(strlen(str));
+   if (str == NULL)
+   {
+      return NULL;
+   }
+
+   len = strlen(str);
+   if (len == 0)
+   {
+      free(str);
+      new_str = (char*)malloc(1);
+      if (new_str == NULL)
+      {
+         return NULL;
+      }
+      new_str[0] = '\0';
+      return new_str;
+   }
+
+   new_str = (char*)malloc(len);
 
    if (new_str == NULL)
    {
       goto error;
    }
 
-   memset(new_str, 0, strlen(str));
-   memcpy(new_str, str, strlen(str) - 1);
+   memset(new_str, 0, len);
+   memcpy(new_str, str, len - 1);
 
    free(str);
 
@@ -2756,17 +2811,30 @@ char*
 pgvictoria_format_and_append(char* buf, char* format, ...)
 {
    va_list args;
-   va_start(args, format);
+   int len;
+   char* formatted_str = NULL;
 
    // Determine the required buffer size
-   int size_needed = vsnprintf(NULL, 0, format, args) + 1;
+   va_start(args, format);
+   len = vsnprintf(NULL, 0, format, args);
    va_end(args);
 
+   // Leave buf as it is on failure, like pgvictoria_append() does
+   if (len < 0)
+   {
+      return buf;
+   }
+
    // Allocate buffer to hold the formatted string
-   char* formatted_str = malloc(size_needed);
+   formatted_str = malloc((size_t)len + 1);
+
+   if (formatted_str == NULL)
+   {
+      return buf;
+   }
 
    va_start(args, format);
-   vsnprintf(formatted_str, size_needed, format, args);
+   vsnprintf(formatted_str, (size_t)len + 1, format, args);
    va_end(args);
 
    buf = pgvictoria_append(buf, formatted_str);
@@ -3235,7 +3303,7 @@ pgvictoria_backtrace(void)
 
    if (s != NULL)
    {
-      pgvictoria_log_debug(s);
+      pgvictoria_log_debug("%s", s);
    }
 
    free(s);
@@ -3692,12 +3760,27 @@ pgvictoria_extract_message(char type, struct message* msg, struct message** extr
 
    while (result == NULL && offset < msg->length)
    {
+      /* Need at least a 1-byte type and a 4-byte length before reading either. */
+      if (offset + 5 > msg->length)
+      {
+         break;
+      }
+
       char t = (char)pgvictoria_read_byte(msg->data + offset);
+
+      m_length = pgvictoria_read_int32(msg->data + offset + 1);
+
+      /* The length field includes itself (4 bytes), so it can never be less
+       * than 4, and offset + 1 + m_length can never run past msg->length.
+       * Widen before adding -- m_length is read off the wire and a huge
+       * value would otherwise overflow the int addition. */
+      if (m_length < 4 || (ssize_t)offset + 1 + (ssize_t)m_length > msg->length)
+      {
+         break;
+      }
 
       if (type == t)
       {
-         m_length = pgvictoria_read_int32(msg->data + offset + 1);
-
          result = (struct message*)malloc(sizeof(struct message));
          result->data = aligned_alloc((size_t)ALIGNMENT_SIZE, pgvictoria_get_aligned_size(1 + m_length));
 
@@ -3720,8 +3803,7 @@ pgvictoria_extract_message(char type, struct message* msg, struct message** extr
             pgvictoria_log_notice_response_message(warning_msg);
             pgvictoria_free_message(warning_msg);
          }
-         offset += 1;
-         offset += pgvictoria_read_int32(msg->data + offset);
+         offset += 1 + m_length;
       }
    }
 
@@ -3764,19 +3846,51 @@ pgvictoria_extract_message_from_data(char type, void* data, size_t data_size, st
    int m_length;
    struct message* result = NULL;
 
+   if (extracted != NULL)
+   {
+      *extracted = NULL;
+   }
+
+   if (data == NULL || extracted == NULL)
+   {
+      return 1;
+   }
+
    offset = 0;
-   *extracted = NULL;
 
    while (result == NULL && offset < data_size)
    {
+      /* Need at least a 1-byte type and a 4-byte length before reading either. */
+      if (offset + 5 > data_size)
+      {
+         break;
+      }
+
       char t = (char)pgvictoria_read_byte(data + offset);
+
+      m_length = pgvictoria_read_int32(data + offset + 1);
+
+      /* The length field includes itself (4 bytes), so it can never be less
+       * than 4, and offset + 1 + m_length can never run past data_size.
+       * Check against remaining bytes to avoid size_t addition overflow. */
+      if (m_length < 4 || (size_t)m_length > data_size - offset - 1)
+      {
+         break;
+      }
 
       if (type == t)
       {
-         m_length = pgvictoria_read_int32(data + offset + 1);
-
          result = (struct message*)malloc(sizeof(struct message));
+         if (result == NULL)
+         {
+            return 1;
+         }
          m_data = aligned_alloc((size_t)ALIGNMENT_SIZE, pgvictoria_get_aligned_size(1 + m_length));
+         if (m_data == NULL)
+         {
+            free(result);
+            return 1;
+         }
 
          memcpy(m_data, data + offset, 1 + m_length);
 
@@ -3798,8 +3912,7 @@ pgvictoria_extract_message_from_data(char type, void* data, size_t data_size, st
             pgvictoria_log_notice_response_message(warning_msg);
             pgvictoria_free_message(warning_msg);
          }
-         offset += 1;
-         offset += pgvictoria_read_int32(data + offset);
+         offset += 1 + (size_t)m_length;
       }
    }
 

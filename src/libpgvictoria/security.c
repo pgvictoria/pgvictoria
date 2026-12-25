@@ -35,8 +35,10 @@
 #include <utils.h>
 
 /* system */
+#ifdef HAVE_CRC32_SSE42
 #include <nmmintrin.h>
 #include <wmmintrin.h>
+#endif
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -47,6 +49,7 @@
 #include <strings.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#include <openssl/crypto.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -386,7 +389,7 @@ pgvictoria_remote_management_scram_sha256(char* username, char* password, int se
    }
 
    if (server_signature_calc_length != server_signature_received_length ||
-       memcmp(server_signature_received, server_signature_calc, server_signature_calc_length) != 0)
+       CRYPTO_memcmp(server_signature_received, server_signature_calc, server_signature_calc_length) != 0)
    {
       goto bad_password;
    }
@@ -770,7 +773,7 @@ retry:
    }
 
    if (client_proof_received_length != client_proof_calc_length ||
-       memcmp(client_proof_received, client_proof_calc, client_proof_calc_length) != 0)
+       CRYPTO_memcmp(client_proof_received, client_proof_calc, client_proof_calc_length) != 0)
    {
       goto bad_password;
    }
@@ -1131,6 +1134,10 @@ server_md5(char* username, char* password, SSL* ssl, int server_fd)
    }
 
    md5_req = malloc(36);
+   if (md5_req == NULL)
+   {
+      goto error;
+   }
    memset(md5_req, 0, 36);
    memcpy(md5_req, shadow, 32);
    memcpy(md5_req + 32, salt, 4);
@@ -1389,7 +1396,7 @@ server_scram256(char* username, char* password, SSL* ssl, int server_fd)
    }
 
    if (server_signature_calc_length != server_signature_received_length ||
-       memcmp(server_signature_received, server_signature_calc, server_signature_calc_length) != 0)
+       CRYPTO_memcmp(server_signature_received, server_signature_calc, server_signature_calc_length) != 0)
    {
       goto bad_password;
    }
@@ -2589,6 +2596,7 @@ error:
    return 1;
 }
 
+#if defined(HAVE_CRC32_SSE42)
 static int
 cpu_supports_sse42(void)
 {
@@ -2603,6 +2611,7 @@ cpu_supports_sse42(void)
    return 0;
 #endif
 }
+#endif
 
 #if HAVE_CRC32_SSE42
 #ifdef __x86_64__
@@ -2732,10 +2741,12 @@ pgvictoria_crc_init(void)
       return;
    }
 #endif
-
-   crc_impl = pgvictoria_crc32c_software;
-   return;
 #endif
+
+   /* The software implementation is the fallback on every architecture.
+      It used to sit inside the x86 guard, so on anything else crc_impl
+      was left NULL and the caller went straight on to call it. */
+   crc_impl = pgvictoria_crc32c_software;
 }
 
 int

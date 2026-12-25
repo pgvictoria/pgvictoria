@@ -40,6 +40,7 @@
 #include <ctype.h>
 #include <err.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -858,8 +859,14 @@ extract_key_value(char* str, char** key, char** value)
 
             if (start_left)
             {
-               left[idx] = c;
-               idx++;
+               /* left is MISC_LENGTH bytes but the config line can be
+                * LINE_LENGTH, so stop copying once full instead of
+                * writing past the buffer for a key longer than that. */
+               if (idx < (int)sizeof(left) - 1)
+               {
+                  left[idx] = c;
+                  idx++;
+               }
             }
          }
          else
@@ -891,8 +898,14 @@ extract_key_value(char* str, char** key, char** value)
             {
                if (c != '#')
                {
-                  right[idx] = c;
-                  idx++;
+                  /* Same bound as left[] below: right is MISC_LENGTH bytes,
+                   * the config line can be LINE_LENGTH, so stop copying once
+                   * full instead of writing past the buffer. */
+                  if (idx < (int)sizeof(right) - 1)
+                  {
+                     right[idx] = c;
+                     idx++;
+                  }
                }
                else
                {
@@ -1086,6 +1099,11 @@ as_int(char* str, int* i)
    }
 
    if (*endptr != '\0')
+   {
+      goto error;
+   }
+
+   if (val > INT_MAX || val < INT_MIN)
    {
       goto error;
    }
@@ -1416,6 +1434,7 @@ as_bytes(char* str, int* bytes, int default_bytes)
    int index;
    char value[MISC_LENGTH];
    bool multiplier_set = false;
+   bool byte_suffix_set = false;
    int i_value = default_bytes;
 
    if (is_empty_string(str))
@@ -1427,22 +1446,27 @@ as_bytes(char* str, int* bytes, int default_bytes)
    index = 0;
    for (size_t i = 0; i < strlen(str); i++)
    {
-      if (isdigit(str[i]))
+      if (isdigit((unsigned char)str[i]))
       {
+         if (multiplier_set || index >= (int)sizeof(value) - 1)
+         {
+            goto error;
+         }
          value[index++] = str[i];
       }
-      else if (isalpha(str[i]) && multiplier_set)
+      else if (isalpha((unsigned char)str[i]) && multiplier_set)
       {
-         // allow a 'B' suffix on a multiplier
+         // allow a single 'B' suffix on a multiplier
          // like for instance 'MB', but don't allow it
-         // for bytes themselves ('BB')
-         if (multiplier == 1 || (str[i] != 'b' && str[i] != 'B'))
+         // for bytes themselves ('BB') or repeated ('MBB')
+         if (multiplier == 1 || byte_suffix_set || (str[i] != 'b' && str[i] != 'B'))
          {
             // another non-digit char not allowed
             goto error;
          }
+         byte_suffix_set = true;
       }
-      else if (isalpha(str[i]) && !multiplier_set)
+      else if (isalpha((unsigned char)str[i]) && !multiplier_set)
       {
          if (str[i] == 'M' || str[i] == 'm')
          {
@@ -1464,6 +1488,10 @@ as_bytes(char* str, int* bytes, int default_bytes)
             multiplier = 1;
             multiplier_set = true;
          }
+         else
+         {
+            goto error;
+         }
       }
       else
       {
@@ -1476,8 +1504,8 @@ as_bytes(char* str, int* bytes, int default_bytes)
    if (!as_int(value, &i_value))
    {
       // sanity check: the value
-      // must be a positive number!
-      if (i_value >= 0)
+      // must be a positive number and not overflow!
+      if (i_value >= 0 && i_value <= INT_MAX / multiplier)
       {
          *bytes = i_value * multiplier;
       }
@@ -1668,44 +1696,70 @@ is_empty_string(char* s)
 static int
 remove_leading_whitespace_and_comments(char* s, char** trimmed_line)
 {
-   // Find the index of the first non-whitespace character
-   int i = 0;
-   int last_non_whitespace_index = -1;
-   char* result = NULL; // Temporary variable to hold the trimmed line
+   char* result = NULL;
+   int trimmed_length = 0;
+   bool seen_non_whitespace = false;
 
-   while (s[i] != '\0' && isspace(s[i]))
+   if (trimmed_line == NULL)
    {
-      i++;
+      return 1;
    }
 
-   // Loop through the string starting from non-whitespace character
-   for (; s[i] != '\0'; i++)
+   while (*s != '\0' && isspace((unsigned char)*s))
    {
-      if (s[i] == ';' || s[i] == '#')
+      s++;
+   }
+
+   while (*s != '\0')
+   {
+      if (*s == ';' || *s == '#')
       {
-         break; // Break loop if a comment character is encountered
+         break;
       }
-      if (!isspace(s[i]))
+
+      result = pgvictoria_append_char(result, *s);
+      if (result == NULL)
       {
-         last_non_whitespace_index = i; // Update the index of the last non-whitespace character
+         goto error;
       }
-      result = pgvictoria_append_char(result, s[i]); // Append the current character to result
+      trimmed_length++;
+
+      if (!isspace((unsigned char)*s))
+      {
+         seen_non_whitespace = true;
+      }
+
+      s++;
+   }
+
+   if (result != NULL)
+   {
+      while (trimmed_length > 0 && isspace((unsigned char)result[trimmed_length - 1]))
+      {
+         trimmed_length--;
+      }
+      result[trimmed_length] = '\0';
+   }
+   else
+   {
+      result = pgvictoria_append(result, "");
       if (result == NULL)
       {
          goto error;
       }
    }
-   if (last_non_whitespace_index != -1)
+
+   if (!seen_non_whitespace)
    {
-      result[last_non_whitespace_index + 1] = '\0'; // Null-terminate the string at the last non-whitespace character
+      result[0] = '\0';
    }
 
-   *trimmed_line = result; // Assign result to trimmed_line
+   *trimmed_line = result;
 
    return 0;
 
 error:
-   free(result); // Free memory in case of error
+   free(result);
    *trimmed_line = NULL;
    return 1;
 }

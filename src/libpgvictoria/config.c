@@ -31,201 +31,25 @@
 #include <err.h>
 #include <errno.h>
 #include <getopt.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
 
-#ifndef PGVICTORIA_VERSION
-#define PGVICTORIA_VERSION "0.1.0"
-#endif
+#include <configuration.h>
 
-#define PGVICTORIA_HOMEPAGE "https://pgvictoria.github.io/"
-#define PGVICTORIA_ISSUES   "https://github.com/pgvictoria/pgvictoria/issues"
-
-#define ACTION_CONFIG_INIT  300
-#define ACTION_CONFIG_SET   301
-#define ACTION_CONFIG_GET   302
-#define ACTION_CONFIG_DEL   303
-#define ACTION_CONFIG_LS    304
-
-#define INPUT_BUFFER_SIZE   1024
-#define MAX_LINE_LENGTH     4096
-#define MAX_LINES           8192
-#define PGVICTORIA_MAX_PATH 1024
-#define MISC_LENGTH         128
-
-#define MIN(a, b)           ((a) < (b) ? (a) : (b))
-
-enum config_target {
-   TARGET_MAIN,
-   TARGET_CLI
-};
-
-struct pgvictoria_command
-{
-   const char* command;
-   const char* subcommand;
-   const int accepted_argument_count[MISC_LENGTH];
-   const int action;
-   const char* default_argument;
-   const char* log_message;
-   bool deprecated;
-};
-
-struct pgvictoria_parsed_command
-{
-   const struct pgvictoria_command* cmd;
-   char* args[MISC_LENGTH];
-};
-
-// clang-format off
-struct pgvictoria_command command_table[] =
-{
-   {
-      .command = "init",
-      .subcommand = "",
-      .accepted_argument_count = {0},
-      .deprecated = false,
-      .action = ACTION_CONFIG_INIT,
-      .log_message = "<init>",
-   },
-   {
-      .command = "set",
-      .subcommand = "",
-      .accepted_argument_count = {4, 5},
-      .deprecated = false,
-      .action = ACTION_CONFIG_SET,
-      .log_message = "<set>",
-   },
-   {
-      .command = "get",
-      .subcommand = "",
-      .accepted_argument_count = {3},
-      .deprecated = false,
-      .action = ACTION_CONFIG_GET,
-      .log_message = "<get>",
-   },
-   {
-      .command = "del",
-      .subcommand = "",
-      .accepted_argument_count = {2, 3},
-      .deprecated = false,
-      .action = ACTION_CONFIG_DEL,
-      .log_message = "<del>",
-   },
-   {
-      .command = "ls",
-      .subcommand = "",
-      .accepted_argument_count = {1, 2},
-      .deprecated = false,
-      .action = ACTION_CONFIG_LS,
-      .log_message = "<ls>",
-   },
-};
-// clang-format on
-
-/**
- * Parse the command line arguments
- * @param argc The argument count
- * @param argv The arguments
- * @param offset The offset
- * @param parsed The parsed command
- * @param command_table The command table
- * @param command_count The command count
- * @return true if successful, false otherwise
- */
-static bool
-parse_command(int argc, char** argv, int offset, struct pgvictoria_parsed_command* parsed, const struct pgvictoria_command command_table[], size_t command_count)
-{
-   if (offset >= argc)
-   {
-      return false;
-   }
-
-   for (size_t i = 0; i < command_count; i++)
-   {
-      if (!strcmp(argv[offset], command_table[i].command))
-      {
-         parsed->cmd = &command_table[i];
-         int arg_idx = 0;
-         for (int j = offset + 1; j < argc && arg_idx < MISC_LENGTH; j++)
-         {
-            parsed->args[arg_idx++] = argv[j];
-         }
-
-         bool count_ok = false;
-         for (int k = 0; k < MISC_LENGTH && command_table[i].accepted_argument_count[k] != 0; k++)
-         {
-            if (arg_idx == command_table[i].accepted_argument_count[k])
-            {
-               count_ok = true;
-               break;
-            }
-         }
-
-         if (!count_ok && command_table[i].accepted_argument_count[0] == 0 && arg_idx == 0)
-         {
-            count_ok = true;
-         }
-
-         if (count_ok)
-         {
-            return true;
-         }
-      }
-   }
-
-   return false;
-}
-
-/**
- * Print the version
- */
-static void
-version(void)
-{
-   printf("pgvictoria-config %s\n", PGVICTORIA_VERSION);
-   exit(1);
-}
-
-/**
- * Print the usage
- */
-static void
-usage(void)
-{
-   printf("pgvictoria-config %s\n", PGVICTORIA_VERSION);
-   printf("  Configuration utility for pgvictoria\n");
-   printf("\n");
-
-   printf("Usage:\n");
-   printf("  pgvictoria-config [ OPTIONS ] [main|cli] [ COMMAND ]\n");
-   printf("\n");
-   printf("Options:\n");
-   printf("  -o, --output FILE        Set the output file path (default: ./pgvictoria.conf)\n");
-   printf("  -q, --quiet              Generate default options without prompts (for init)\n");
-   printf("  -F, --force              Force overwrite if the output file already exists\n");
-   printf("  -V, --version            Display version information\n");
-   printf("  -?, --help               Display help\n");
-   printf("\n");
-   printf("Commands:\n");
-   printf("  init                     Generate a configuration file interactively\n");
-   printf("  get <file> <section> <key>\n");
-   printf("                           Get a configuration value\n");
-   printf("  set <file> <section> <key> <value> [comment]\n");
-   printf("                           Set a configuration value (optional inline comment)\n");
-   printf("  del <file> <section> [key]\n");
-   printf("                           Delete a section or key\n");
-   printf("  ls <file> [section]      List sections or keys in a section\n");
-   printf("\n");
-   printf("pgvictoria: %s\n", PGVICTORIA_HOMEPAGE);
-   printf("Report bugs: %s\n", PGVICTORIA_ISSUES);
-}
+#define INPUT_BUFFER_SIZE     1024
+#define MAX_LINE_LENGTH       4096
+#define INITIAL_LINE_CAPACITY 256
+#define PGVICTORIA_MAX_PATH   1024
+#define MISC_LENGTH           128
 
 /**
  * Prompt the user for input
@@ -360,8 +184,8 @@ write_key_value(FILE* file, const char* key, const char* value)
  * @param force Force mode
  * @return 0 upon success, 1 otherwise
  */
-static int
-config_init(const char* output_path, bool quiet, bool force, enum config_target target)
+int
+pgvictoria_config_init(const char* output_path, bool quiet, bool force, enum config_target target)
 {
    FILE* file = NULL;
    char host[MISC_LENGTH];
@@ -658,8 +482,8 @@ trim(char* str)
  * @param key The key
  * @return 0 upon success, 1 otherwise
  */
-static int
-config_get(const char* file_path, const char* section, const char* key)
+int
+pgvictoria_config_get(const char* file_path, const char* section, const char* key)
 {
    FILE* file = NULL;
    char line[MAX_LINE_LENGTH];
@@ -755,6 +579,57 @@ error:
 }
 
 /**
+ * Ensure capacity in the lines buffer
+ * @param lines The lines array pointer
+ * @param capacity The current capacity pointer
+ * @param needed The required number of lines
+ * @return 0 upon success, 1 otherwise
+ */
+static int
+ensure_line_capacity(char*** lines, size_t* capacity, size_t needed)
+{
+   char** new_lines = NULL;
+
+   if (*capacity >= needed)
+   {
+      return 0;
+   }
+
+   if (needed > SIZE_MAX / sizeof(*new_lines))
+   {
+      warnx("Requested configuration line capacity exceeds addressable limit");
+      return 1;
+   }
+
+   size_t new_capacity = *capacity == 0 ? INITIAL_LINE_CAPACITY : *capacity;
+   while (new_capacity < needed)
+   {
+      if (new_capacity > (SIZE_MAX / sizeof(*new_lines)) / 2)
+      {
+         new_capacity = needed;
+         break;
+      }
+      new_capacity *= 2;
+   }
+
+   if (new_capacity > SIZE_MAX / sizeof(*new_lines))
+   {
+      new_capacity = needed;
+   }
+
+   new_lines = (char**)realloc(*lines, new_capacity * sizeof(*new_lines));
+   if (new_lines == NULL)
+   {
+      warn("Could not allocate memory for configuration lines");
+      return 1;
+   }
+
+   *lines = new_lines;
+   *capacity = new_capacity;
+   return 0;
+}
+
+/**
  * Set a configuration value
  * @param file_path The file path
  * @param section The section
@@ -763,36 +638,57 @@ error:
  * @param comment The optional comment
  * @return 0 upon success, 1 otherwise
  */
-static int
-config_set(const char* file_path, const char* section, const char* key, const char* value, const char* comment)
+int
+pgvictoria_config_set(const char* file_path, const char* section, const char* key, const char* value, const char* comment)
 {
    FILE* file = NULL;
-   char* lines[MAX_LINES];
-   int line_count = 0;
+   char** lines = NULL;
+   size_t line_capacity = 0;
+   size_t line_count = 0;
    char line_buf[MAX_LINE_LENGTH];
    char section_header[MISC_LENGTH];
-   int section_start = -1;
-   int section_end = -1;
-   int key_line = -1;
+   ssize_t section_start = -1;
+   ssize_t section_end = -1;
+   ssize_t key_line = -1;
    bool key_found = false;
    bool section_found = false;
+   char tmp_path[PGVICTORIA_MAX_PATH];
 
-   memset(lines, 0, sizeof(lines));
-
+   memset(tmp_path, 0, sizeof(tmp_path));
    snprintf(section_header, sizeof(section_header), "[%s]", section);
 
    file = fopen(file_path, "r");
    if (file != NULL)
    {
-      while (fgets(line_buf, sizeof(line_buf), file) != NULL && line_count < MAX_LINES)
+      while (fgets(line_buf, sizeof(line_buf), file) != NULL)
       {
-         lines[line_count++] = strdup(line_buf);
+         if (line_count == SIZE_MAX)
+         {
+            warnx("Configuration file exceeds maximum supported line count");
+            goto error;
+         }
+         if (ensure_line_capacity(&lines, &line_capacity, line_count + 1))
+         {
+            goto error;
+         }
+         lines[line_count] = strdup(line_buf);
+         if (lines[line_count] == NULL)
+         {
+            warn("Could not allocate memory for configuration line");
+            goto error;
+         }
+         line_count++;
+      }
+      if (ferror(file))
+      {
+         warn("Error reading configuration file: %s", file_path);
+         goto error;
       }
       fclose(file);
       file = NULL;
    }
 
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
       char temp[MAX_LINE_LENGTH];
       strcpy(temp, lines[i]);
@@ -814,16 +710,16 @@ config_set(const char* file_path, const char* section, const char* key, const ch
          if (!strcmp(trimmed, section_header))
          {
             section_found = true;
-            section_start = i;
-            section_end = line_count;
+            section_start = (ssize_t)i;
+            section_end = (ssize_t)line_count;
          }
-         else if (section_found && section_end == line_count)
+         else if (section_found && section_end == (ssize_t)line_count)
          {
-            section_end = i;
+            section_end = (ssize_t)i;
          }
       }
 
-      if (section_found && !key_found && i > section_start && (section_end == line_count || i < section_end))
+      if (section_found && !key_found && (ssize_t)i > section_start && (section_end == (ssize_t)line_count || (ssize_t)i < section_end))
       {
          char key_temp[MAX_LINE_LENGTH];
          strcpy(key_temp, lines[i]);
@@ -838,7 +734,7 @@ config_set(const char* file_path, const char* section, const char* key, const ch
                if (!strcmp(found_key, key))
                {
                   key_found = true;
-                  key_line = i;
+                  key_line = (ssize_t)i;
                }
             }
          }
@@ -847,7 +743,7 @@ config_set(const char* file_path, const char* section, const char* key, const ch
 
    if (key_found)
    {
-      free(lines[key_line]);
+      char* old_line = lines[key_line];
       char new_line[MAX_LINE_LENGTH];
       if (comment != NULL && strlen(comment) > 0)
       {
@@ -857,51 +753,94 @@ config_set(const char* file_path, const char* section, const char* key, const ch
       {
          snprintf(new_line, sizeof(new_line), "%s = %s\n", key, value);
       }
-      lines[key_line] = strdup(new_line);
+      char* dup_line = strdup(new_line);
+      if (dup_line == NULL)
+      {
+         warn("Could not allocate memory for configuration line");
+         goto error;
+      }
+      free(old_line);
+      lines[key_line] = dup_line;
    }
    else if (section_found)
    {
-      int insert_at = section_end;
-      for (int i = section_end - 1; i > section_start; i--)
+      if (line_count == SIZE_MAX)
+      {
+         warnx("Configuration file exceeds maximum supported line count");
+         goto error;
+      }
+      if (ensure_line_capacity(&lines, &line_capacity, line_count + 1))
+      {
+         goto error;
+      }
+      char new_line[MAX_LINE_LENGTH];
+      if (comment != NULL && strlen(comment) > 0)
+      {
+         snprintf(new_line, sizeof(new_line), "%s = %s # %s\n", key, value, comment);
+      }
+      else
+      {
+         snprintf(new_line, sizeof(new_line), "%s = %s\n", key, value);
+      }
+      char* dup_line = strdup(new_line);
+      if (dup_line == NULL)
+      {
+         warn("Could not allocate memory for configuration line");
+         goto error;
+      }
+      size_t insert_at = (size_t)section_end;
+      for (ssize_t i = section_end - 1; i > section_start; i--)
       {
          char check_temp[MAX_LINE_LENGTH];
          strcpy(check_temp, lines[i]);
          if (trim(check_temp)[0] != '\0')
          {
-            insert_at = i + 1;
+            insert_at = (size_t)(i + 1);
             break;
          }
       }
-      for (int i = line_count; i > insert_at; i--)
+      for (size_t i = line_count; i > insert_at; i--)
       {
          lines[i] = lines[i - 1];
       }
-      char new_line[MAX_LINE_LENGTH];
-      if (comment != NULL && strlen(comment) > 0)
-      {
-         snprintf(new_line, sizeof(new_line), "%s = %s # %s\n", key, value, comment);
-      }
-      else
-      {
-         snprintf(new_line, sizeof(new_line), "%s = %s\n", key, value);
-      }
-      lines[insert_at] = strdup(new_line);
+      lines[insert_at] = dup_line;
       line_count++;
    }
    else
    {
+      if (line_count > SIZE_MAX - 3)
+      {
+         warnx("Configuration file exceeds maximum supported line count");
+         goto error;
+      }
+      if (ensure_line_capacity(&lines, &line_capacity, line_count + 3))
+      {
+         goto error;
+      }
       if (line_count > 0 && strlen(lines[line_count - 1]) > 0 && lines[line_count - 1][strlen(lines[line_count - 1]) - 1] == '\n')
       {
          char last_line[MAX_LINE_LENGTH];
          strcpy(last_line, lines[line_count - 1]);
          if (trim(last_line)[0] != '\0')
          {
-            lines[line_count++] = strdup("\n");
+            lines[line_count] = strdup("\n");
+            if (lines[line_count] == NULL)
+            {
+               warn("Could not allocate memory for configuration line");
+               goto error;
+            }
+            line_count++;
          }
       }
       char new_section[MISC_LENGTH];
       snprintf(new_section, sizeof(new_section), "[%s]\n", section);
-      lines[line_count++] = strdup(new_section);
+      lines[line_count] = strdup(new_section);
+      if (lines[line_count] == NULL)
+      {
+         warn("Could not allocate memory for configuration line");
+         goto error;
+      }
+      line_count++;
       char new_line[MAX_LINE_LENGTH];
       if (comment != NULL && strlen(comment) > 0)
       {
@@ -911,26 +850,49 @@ config_set(const char* file_path, const char* section, const char* key, const ch
       {
          snprintf(new_line, sizeof(new_line), "%s = %s\n", key, value);
       }
-      lines[line_count++] = strdup(new_line);
+      lines[line_count] = strdup(new_line);
+      if (lines[line_count] == NULL)
+      {
+         warn("Could not allocate memory for configuration line");
+         goto error;
+      }
+      line_count++;
    }
 
-   char tmp_path[PGVICTORIA_MAX_PATH];
    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", file_path);
    file = fopen(tmp_path, "w");
    if (file == NULL)
    {
+      tmp_path[0] = '\0';
       warn("Could not open temp file");
       goto error;
    }
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
-      fputs(lines[i], file);
+      if (fputs(lines[i], file) == EOF)
+      {
+         warn("Could not write configuration line to %s", tmp_path);
+         goto error;
+      }
    }
-   fflush(file);
+   if (fflush(file) != 0)
+   {
+      warn("Could not flush temporary configuration file %s", tmp_path);
+      goto error;
+   }
 #ifndef _WIN32
-   fsync(fileno(file));
+   if (fsync(fileno(file)) != 0)
+   {
+      warn("Could not sync temporary configuration file %s", tmp_path);
+      goto error;
+   }
 #endif
-   fclose(file);
+   if (fclose(file) != 0)
+   {
+      file = NULL;
+      warn("Could not close temporary configuration file %s", tmp_path);
+      goto error;
+   }
    file = NULL;
 
    chmod(tmp_path, S_IRUSR | S_IWUSR);
@@ -939,25 +901,32 @@ config_set(const char* file_path, const char* section, const char* key, const ch
    {
       warn("Could not rename %s to %s", tmp_path, file_path);
       unlink(tmp_path);
+      tmp_path[0] = '\0';
       goto error;
    }
 
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
       free(lines[i]);
    }
+   free(lines);
    return 0;
 
 error:
    if (file != NULL)
    {
       fclose(file);
+      file = NULL;
+   }
+   if (tmp_path[0] != '\0')
+   {
       unlink(tmp_path);
    }
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
       free(lines[i]);
    }
+   free(lines);
    return 1;
 }
 
@@ -968,21 +937,23 @@ error:
  * @param key The key
  * @return 0 upon success, 1 otherwise
  */
-static int
-config_del(const char* file_path, const char* section, const char* key)
+int
+pgvictoria_config_del(const char* file_path, const char* section, const char* key)
 {
    FILE* file = NULL;
-   char* lines[MAX_LINES];
-   int line_count = 0;
+   char** lines = NULL;
+   size_t line_capacity = 0;
+   size_t line_count = 0;
    char line_buf[MAX_LINE_LENGTH];
    char section_header[MISC_LENGTH];
-   int section_start = -1;
-   int section_end = -1;
-   int key_line = -1;
+   ssize_t section_start = -1;
+   ssize_t section_end = -1;
+   ssize_t key_line = -1;
    bool section_found = false;
    bool key_found = false;
+   char tmp_path[PGVICTORIA_MAX_PATH];
 
-   memset(lines, 0, sizeof(lines));
+   memset(tmp_path, 0, sizeof(tmp_path));
    snprintf(section_header, sizeof(section_header), "[%s]", section);
 
    file = fopen(file_path, "r");
@@ -991,14 +962,34 @@ config_del(const char* file_path, const char* section, const char* key)
       warnx("Could not open file: %s", file_path);
       goto error;
    }
-   while (fgets(line_buf, sizeof(line_buf), file) != NULL && line_count < MAX_LINES)
+   while (fgets(line_buf, sizeof(line_buf), file) != NULL)
    {
-      lines[line_count++] = strdup(line_buf);
+      if (line_count == SIZE_MAX)
+      {
+         warnx("Configuration file exceeds maximum supported line count");
+         goto error;
+      }
+      if (ensure_line_capacity(&lines, &line_capacity, line_count + 1))
+      {
+         goto error;
+      }
+      lines[line_count] = strdup(line_buf);
+      if (lines[line_count] == NULL)
+      {
+         warn("Could not allocate memory for configuration line");
+         goto error;
+      }
+      line_count++;
+   }
+   if (ferror(file))
+   {
+      warn("Error reading configuration file: %s", file_path);
+      goto error;
    }
    fclose(file);
    file = NULL;
 
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
       char temp[MAX_LINE_LENGTH];
       strcpy(temp, lines[i]);
@@ -1013,15 +1004,15 @@ config_del(const char* file_path, const char* section, const char* key)
          if (!strcmp(trimmed, section_header))
          {
             section_found = true;
-            section_start = i;
-            section_end = line_count;
+            section_start = (ssize_t)i;
+            section_end = (ssize_t)line_count;
          }
-         else if (section_found && section_end == line_count)
+         else if (section_found && section_end == (ssize_t)line_count)
          {
-            section_end = i;
+            section_end = (ssize_t)i;
          }
       }
-      if (section_found && key != NULL && !key_found && i > section_start && (section_end == line_count || i < section_end))
+      if (section_found && key != NULL && !key_found && (ssize_t)i > section_start && (section_end == (ssize_t)line_count || (ssize_t)i < section_end))
       {
          char key_temp[MAX_LINE_LENGTH];
          strcpy(key_temp, lines[i]);
@@ -1036,7 +1027,7 @@ config_del(const char* file_path, const char* section, const char* key)
                if (!strcmp(found_key, key))
                {
                   key_found = true;
-                  key_line = i;
+                  key_line = (ssize_t)i;
                }
             }
          }
@@ -1054,60 +1045,85 @@ config_del(const char* file_path, const char* section, const char* key)
       goto error;
    }
 
-   char tmp_path[PGVICTORIA_MAX_PATH];
    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", file_path);
    file = fopen(tmp_path, "w");
    if (file == NULL)
    {
+      tmp_path[0] = '\0';
       warn("Could not open temp file");
       goto error;
    }
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
       if (key == NULL)
       {
-         if (i >= section_start && i < section_end)
+         if ((ssize_t)i >= section_start && (ssize_t)i < section_end)
          {
             continue;
          }
       }
       else
       {
-         if (i == key_line)
+         if ((ssize_t)i == key_line)
          {
             continue;
          }
       }
-      fputs(lines[i], file);
+      if (fputs(lines[i], file) == EOF)
+      {
+         warn("Could not write configuration line to %s", tmp_path);
+         goto error;
+      }
    }
-   fflush(file);
+   if (fflush(file) != 0)
+   {
+      warn("Could not flush temporary configuration file %s", tmp_path);
+      goto error;
+   }
 #ifndef _WIN32
-   fsync(fileno(file));
+   if (fsync(fileno(file)) != 0)
+   {
+      warn("Could not sync temporary configuration file %s", tmp_path);
+      goto error;
+   }
 #endif
-   fclose(file);
+   if (fclose(file) != 0)
+   {
+      file = NULL;
+      warn("Could not close temporary configuration file %s", tmp_path);
+      goto error;
+   }
    file = NULL;
+
    if (rename(tmp_path, file_path) != 0)
    {
       warn("Could not rename %s to %s", tmp_path, file_path);
       unlink(tmp_path);
+      tmp_path[0] = '\0';
       goto error;
    }
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
       free(lines[i]);
    }
+   free(lines);
    return 0;
 
 error:
    if (file != NULL)
    {
       fclose(file);
+      file = NULL;
+   }
+   if (tmp_path[0] != '\0')
+   {
       unlink(tmp_path);
    }
-   for (int i = 0; i < line_count; i++)
+   for (size_t i = 0; i < line_count; i++)
    {
       free(lines[i]);
    }
+   free(lines);
    return 1;
 }
 
@@ -1117,8 +1133,8 @@ error:
  * @param section The section
  * @return 0 upon success, 1 otherwise
  */
-static int
-config_ls(const char* file_path, const char* section)
+int
+pgvictoria_config_ls(const char* file_path, const char* section)
 {
    FILE* file = NULL;
    char line[MAX_LINE_LENGTH];
@@ -1197,147 +1213,4 @@ error:
       fclose(file);
    }
    return 1;
-}
-
-/**
- * Main entry point
- * @param argc The argument count
- * @param argv The arguments
- * @return 0 upon success, 1 otherwise
- */
-int
-main(int argc, char** argv)
-{
-   char* output_path = NULL;
-   bool quiet = false;
-   bool force = false;
-   int c;
-   int option_index = 0;
-   size_t command_count = sizeof(command_table) / sizeof(struct pgvictoria_command);
-   struct pgvictoria_parsed_command parsed = {.cmd = NULL, .args = {0}};
-   enum config_target target = TARGET_MAIN;
-
-   setbuf(stdout, NULL);
-
-   while (1)
-   {
-      static struct option long_options[] =
-         {
-            {"output", required_argument, 0, 'o'},
-            {"quiet", no_argument, 0, 'q'},
-            {"force", no_argument, 0, 'F'},
-            {"version", no_argument, 0, 'V'},
-            {"help", no_argument, 0, '?'},
-         };
-
-      c = getopt_long(argc, argv, "o:qFV?", long_options, &option_index);
-      if (c == -1)
-      {
-         break;
-      }
-
-      switch (c)
-      {
-         case 'o':
-            output_path = optarg;
-            break;
-         case 'q':
-            quiet = true;
-            break;
-         case 'F':
-            force = true;
-            break;
-         case 'V':
-            version();
-            break;
-         case '?':
-            usage();
-            exit(0);
-            break;
-      }
-   }
-
-   if (argc > optind)
-   {
-      if (!strcmp(argv[optind], "main"))
-      {
-         target = TARGET_MAIN;
-         optind++;
-      }
-      else if (!strcmp(argv[optind], "cli"))
-      {
-         target = TARGET_CLI;
-         optind++;
-      }
-   }
-
-   if (getuid() == 0)
-   {
-      errx(1, "pgvictoria-config: Using the root account is not allowed");
-   }
-
-   if (argc <= 1)
-   {
-      usage();
-      exit(1);
-   }
-
-   if (!parse_command(argc, argv, optind, &parsed, command_table, command_count))
-   {
-      usage();
-      goto error;
-   }
-
-   if (parsed.cmd->action == ACTION_CONFIG_INIT)
-   {
-      if (output_path == NULL)
-      {
-         if (target == TARGET_CLI)
-         {
-            output_path = "pgvictoria-cli.conf";
-         }
-         else
-         {
-            output_path = "pgvictoria.conf";
-         }
-      }
-      if (config_init(output_path, quiet, force, target))
-      {
-         errx(1, "Error generating configuration");
-      }
-   }
-   else if (parsed.cmd->action == ACTION_CONFIG_GET)
-   {
-      if (config_get(parsed.args[0], parsed.args[1], parsed.args[2]))
-      {
-         exit(1);
-      }
-   }
-   else if (parsed.cmd->action == ACTION_CONFIG_SET)
-   {
-      const char* comment = parsed.args[4] ? parsed.args[4] : NULL;
-      if (config_set(parsed.args[0], parsed.args[1], parsed.args[2], parsed.args[3], comment))
-      {
-         errx(1, "Error setting configuration value");
-      }
-   }
-   else if (parsed.cmd->action == ACTION_CONFIG_DEL)
-   {
-      if (config_del(parsed.args[0], parsed.args[1], parsed.args[2]))
-      {
-         errx(1, "Error deleting configuration");
-      }
-   }
-   else if (parsed.cmd->action == ACTION_CONFIG_LS)
-   {
-      if (config_ls(parsed.args[0], parsed.args[1]))
-      {
-         exit(1);
-      }
-   }
-
-   exit(0);
-
-error:
-   exit(1);
 }

@@ -30,6 +30,7 @@
 #include <pgvictoria.h>
 #include <logging.h>
 #include <network.h>
+#include <utils.h>
 
 /* system */
 #include <errno.h>
@@ -44,6 +45,7 @@
 #include <arpa/inet.h>
 #include <net/if.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -82,6 +84,7 @@ pgvictoria_bind(char* hostname, int port, int** fds, int* length)
              (ifa->ifa_flags & IFF_UP))
          {
             int* new_fds = NULL;
+            int* tmp_fds = NULL;
             int new_length = 0;
 
             memset(addr, 0, sizeof(addr));
@@ -106,12 +109,23 @@ pgvictoria_bind(char* hostname, int port, int** fds, int* length)
             if (star_fds == NULL)
             {
                star_fds = malloc(new_length * sizeof(int));
+               if (star_fds == NULL)
+               {
+                  free(new_fds);
+                  continue;
+               }
                memcpy(star_fds, new_fds, new_length * sizeof(int));
                star_length = new_length;
             }
             else
             {
-               star_fds = realloc(star_fds, (star_length + new_length) * sizeof(int));
+               tmp_fds = realloc(star_fds, (star_length + new_length) * sizeof(int));
+               if (tmp_fds == NULL)
+               {
+                  free(new_fds);
+                  continue;
+               }
+               star_fds = tmp_fds;
                memcpy(star_fds + star_length, new_fds, new_length * sizeof(int));
                star_length += new_length;
             }
@@ -193,16 +207,32 @@ pgvictoria_bind_unix_socket(char* directory, char* file, int* fd)
       goto error;
    }
 
+   /* The management socket is unauthenticated, so only the owner may connect */
+   if (chmod(&buf[0], S_IRUSR | S_IWUSR) == -1)
+   {
+      pgvictoria_log_error("pgvictoria_bind_unix_socket: chmod: %s/%s %s", directory, file, strerror(errno));
+      errno = 0;
+      unlink(&buf[0]);
+      goto error;
+   }
+
    if (listen(*fd, config->backlog) == -1)
    {
       pgvictoria_log_error("pgvictoria_bind_unix_socket: listen: %s/%s %s", directory, file, strerror(errno));
       errno = 0;
+      unlink(&buf[0]);
       goto error;
    }
 
    return 0;
 
 error:
+
+   if (*fd != -1)
+   {
+      pgvictoria_disconnect(*fd);
+      *fd = -1;
+   }
 
    return 1;
 }
@@ -240,7 +270,7 @@ pgvictoria_connect(char* hostname, int port, int* fd)
    config = (struct main_configuration*)shmem;
 
    memset(&sport, 0, sizeof(sport));
-   sprintf(&sport[0], "%d", port);
+   pgvictoria_snprintf(&sport[0], sizeof(sport), "%d", port);
 
    /* Connect to server */
    memset(&hints, 0, sizeof hints);
@@ -564,7 +594,7 @@ bind_host(char* hostname, int port, int** fds, int* length)
    }
 
    memset(sport, 0, 6);
-   sprintf(sport, "%d", port);
+   pgvictoria_snprintf(sport, 6, "%d", port);
 
    /* Find all SOCK_STREAM addresses */
    memset(&hints, 0, sizeof hints);

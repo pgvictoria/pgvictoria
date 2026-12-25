@@ -562,6 +562,29 @@ cleanup:
    MCTF_FINISH();
 }
 
+/* Parser: empty quoted values ('' and "") are preserved while unquoted missing values are skipped. */
+MCTF_TEST(test_report_empty_quoted_value)
+{
+   char* report = NULL;
+
+   int rc = run_file_report("empty_quoted",
+                            "archive_cleanup_command = ''\n"
+                            "shared_preload_libraries = \"\"\n"
+                            "max_connections =\n",
+                            PGVICTORIA_OUTPUT_TEXT, PGVICTORIA_REPORT_FULL, 18, &report);
+   MCTF_ASSERT_INT_EQ(rc, 0, cleanup);
+   MCTF_ASSERT_PTR_NONNULL(report, cleanup);
+   MCTF_ASSERT_PTR_NONNULL(find_row(report, "archive_cleanup_command"), cleanup);
+   MCTF_ASSERT(row_contains(report, "archive_cleanup_command", "Default"), cleanup);
+   MCTF_ASSERT_PTR_NONNULL(find_row(report, "shared_preload_libraries"), cleanup);
+   MCTF_ASSERT(row_contains(report, "shared_preload_libraries", "Default"), cleanup);
+   MCTF_ASSERT_PTR_NULL(find_row(report, "max_connections"), cleanup);
+
+cleanup:
+   free(report);
+   MCTF_FINISH();
+}
+
 /* Parser: commented-out lines are ignored and produce no row. */
 MCTF_TEST(test_report_comment_line_ignored)
 {

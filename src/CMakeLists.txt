@@ -41,6 +41,31 @@ if (${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
 
   set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,--no-undefined")
 
+elseif (${CMAKE_SYSTEM_NAME} STREQUAL "Darwin")
+
+  add_compile_options(-DHAVE_OSX)
+  add_compile_options(-D_DARWIN_C_SOURCE)
+
+  #
+  # Include directories
+  #
+  include_directories(
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${LIBEV_INCLUDE_DIRS}
+    ${OPENSSL_INCLUDE_DIR}
+    ${LIBXML2_INCLUDE_DIRS}
+  )
+
+  #
+  # Library directories
+  #
+  link_libraries(
+    ${LIBEV_LIBRARIES}
+    ${OPENSSL_CRYPTO_LIBRARY}
+    ${OPENSSL_SSL_LIBRARY}
+    ${LIBXML2_LIBRARIES}
+  )
+
 else()
 
   add_compile_options(-D_XOPEN_SOURCE=700)
@@ -284,18 +309,6 @@ target_link_libraries(pgvictoria-bin pgvictoria)
 
 install(TARGETS pgvictoria-bin DESTINATION ${CMAKE_INSTALL_BINDIR})
 
-# Build pgvictoria-config-bin
-#
-add_executable(pgvictoria-config-bin config.c)
-if (CMAKE_C_LINK_PIE_SUPPORTED)
-  set_target_properties(pgvictoria-config-bin PROPERTIES LINKER_LANGUAGE C OUTPUT_NAME pgvictoria-config POSITION_INDEPENDENT_CODE TRUE)
-else()
-  set_target_properties(pgvictoria-config-bin PROPERTIES LINKER_LANGUAGE C OUTPUT_NAME pgvictoria-config POSITION_INDEPENDENT_CODE FALSE)
-endif()
-if(NOT MSVC)
-  target_compile_options(pgvictoria-config-bin PRIVATE -Wall -Wextra -Werror)
-endif()
-install(TARGETS pgvictoria-config-bin DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 #
 # Build pgvictoria-cli

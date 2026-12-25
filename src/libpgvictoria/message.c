@@ -193,7 +193,7 @@ pgvictoria_log_error_response_message(struct message* msg)
 
       if (field_type != 'M' && field_type != 'C')
       {
-         pgvictoria_log_debug("error response field type: %c, message: %s", field_type, msg->data + offset);
+         pgvictoria_log_debug("error response field type: %c, message: %s", field_type, (char*)msg->data + offset);
       }
 
       offset += (strlen(msg->data + offset) + 1);
@@ -234,7 +234,7 @@ pgvictoria_log_notice_response_message(struct message* msg)
 
       if (field_type != 'M' && field_type != 'C')
       {
-         pgvictoria_log_debug("notice response field type: %c, message: %s", field_type, msg->data + offset);
+         pgvictoria_log_debug("notice response field type: %c, message: %s", field_type, (char*)msg->data + offset);
       }
 
       offset += (strlen(msg->data + offset) + 1);
@@ -788,11 +788,10 @@ pgvictoria_create_query_message(char* query, struct message** msg)
 {
    struct message* m = NULL;
    size_t size;
-   char cmd[1024];
+   size_t query_length;
 
-   memset(&cmd[0], 0, sizeof(cmd));
-   strcpy(cmd, query);
-   size = 1 + 4 + strlen(cmd) + 1;
+   query_length = strlen(query);
+   size = 1 + 4 + query_length + 1;
 
    m = allocate_message(size);
 
@@ -800,7 +799,7 @@ pgvictoria_create_query_message(char* query, struct message** msg)
 
    pgvictoria_write_byte(m->data, 'Q');
    pgvictoria_write_int32(m->data + 1, size - 1);
-   memcpy(m->data + 5, &cmd[0], strlen(cmd));
+   memcpy(m->data + 5, query, query_length);
 
    *msg = m;
 
@@ -1011,11 +1010,30 @@ pgvictoria_has_message(char type, void* data, size_t data_size)
 {
    size_t offset;
 
+   if (data == NULL)
+   {
+      return false;
+   }
+
    offset = 0;
 
    while (offset < data_size)
    {
-      char t = (char)pgvictoria_read_byte(data + offset);
+      char t;
+      int m_length;
+
+      if (offset + 5 > data_size)
+      {
+         return false;
+      }
+
+      t = (char)pgvictoria_read_byte(data + offset);
+      m_length = pgvictoria_read_int32(data + offset + 1);
+
+      if (m_length < 4 || (size_t)m_length > data_size - offset - 1)
+      {
+         return false;
+      }
 
       if (type == t)
       {
@@ -1031,8 +1049,7 @@ pgvictoria_has_message(char type, void* data, size_t data_size)
       }
       else
       {
-         offset += 1;
-         offset += pgvictoria_read_int32(data + offset);
+         offset += 1 + (size_t)m_length;
       }
    }
 
