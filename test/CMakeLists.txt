@@ -94,7 +94,11 @@ if (check)
     ${OPENSSL_INCLUDE_DIR}
     ${LIBXML2_INCLUDE_DIRS})
 
-  target_link_libraries(pgvictoria-test pthread rt m pgvictoria)
+  if(APPLE)
+    target_link_libraries(pgvictoria-test m pgvictoria)
+  else()
+    target_link_libraries(pgvictoria-test pthread rt m pgvictoria)
+  endif()
 
   add_custom_target(custom_clean
     COMMAND ${CMAKE_COMMAND} -E remove -f *.o pgvictoria-test
