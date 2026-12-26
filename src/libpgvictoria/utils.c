@@ -3677,96 +3677,103 @@ pgvictoria_normalize_path(char* directory_path, char* filename, char* default_pa
 int
 pgvictoria_extract_username_database(struct message* msg, char** username, char** database, char** appname)
 {
-   int start, end;
-   int counter = 0;
-   signed char c;
-   char** array = NULL;
-   size_t size;
-   char* un = NULL;
-   char* db = NULL;
-   char* an = NULL;
+   char* data;
+   char* key;
+   char* value;
+   char** parameter;
+   ssize_t offset = 8;
+   ssize_t end;
 
    *username = NULL;
    *database = NULL;
    *appname = NULL;
 
-   /* We know where the parameters start, and we know that the message is zero terminated */
-   for (int i = 8; i < msg->length - 1; i++)
+   /* The parameters start at offset 8 as key/value pairs, and end with an empty key */
+   if (msg == NULL || msg->data == NULL || msg->length <= offset)
    {
-      c = pgvictoria_read_byte(msg->data + i);
-      if (c == 0)
+      goto error;
+   }
+
+   data = (char*)msg->data;
+   end = msg->length - 1;
+
+   if (data[end] != '\0')
+   {
+      goto error;
+   }
+
+   while (offset < end)
+   {
+      key = data + offset;
+      offset += strlen(key) + 1;
+
+      if (key[0] == '\0' || offset >= end)
       {
-         counter++;
+         goto error;
+      }
+
+      value = data + offset;
+      offset += strlen(value) + 1;
+
+      if (pgvictoria_compare_string(key, "user"))
+      {
+         parameter = username;
+      }
+      else if (pgvictoria_compare_string(key, "database"))
+      {
+         parameter = database;
+      }
+      else if (pgvictoria_compare_string(key, "application_name"))
+      {
+         parameter = appname;
+      }
+      else
+      {
+         continue;
+      }
+
+      free(*parameter);
+      *parameter = strdup(value);
+
+      if (*parameter == NULL)
+      {
+         goto error;
       }
    }
 
-   array = (char**)malloc(sizeof(char*) * counter);
-
-   counter = 0;
-   start = 8;
-   end = 8;
-
-   for (int i = 8; i < msg->length - 1; i++)
+   if (offset != end || *username == NULL || strlen(*username) == 0)
    {
-      c = pgvictoria_read_byte(msg->data + i);
-      end++;
-      if (c == 0)
-      {
-         array[counter] = (char*)malloc(end - start);
-         memset(array[counter], 0, end - start);
-         memcpy(array[counter], msg->data + start, end - start);
-
-         start = end;
-         counter++;
-      }
-   }
-
-   for (int i = 0; i < counter; i++)
-   {
-      if (!strcmp(array[i], "user"))
-      {
-         size = strlen(array[i + 1]) + 1;
-         un = malloc(size);
-         memset(un, 0, size);
-         memcpy(un, array[i + 1], size);
-
-         *username = un;
-      }
-      else if (!strcmp(array[i], "database"))
-      {
-         size = strlen(array[i + 1]) + 1;
-         db = malloc(size);
-         memset(db, 0, size);
-         memcpy(db, array[i + 1], size);
-
-         *database = db;
-      }
-      else if (!strcmp(array[i], "application_name"))
-      {
-         size = strlen(array[i + 1]) + 1;
-         an = malloc(size);
-         memset(an, 0, size);
-         memcpy(an, array[i + 1], size);
-
-         *appname = an;
-      }
+      goto error;
    }
 
    if (*database == NULL)
    {
-      *database = *username;
+      *database = strdup(*username);
+
+      if (*database == NULL)
+      {
+         goto error;
+      }
    }
 
    pgvictoria_log_trace("Username: %s", *username);
    pgvictoria_log_trace("Database: %s", *database);
 
-   for (int i = 0; i < counter; i++)
-   {
-      free(array[i]);
-   }
-   free(array);
-
    return 0;
+
+error:
+
+   pgvictoria_log_error("Invalid startup message");
+
+   free(*username);
+   free(*database);
+   free(*appname);
+
+   *username = NULL;
+   *database = NULL;
+   *appname = NULL;
+
+   return 1;
 }
 
 int

@@ -589,3 +589,102 @@ cleanup:
    free(resolved);
    MCTF_FINISH();
 }
+
+/* The literals add the final zero of the startup message */
+#define STARTUP(parameters) "\0\0\0\0\0\3\0\0" parameters, sizeof("\0\0\0\0\0\3\0\0" parameters)
+
+static int
+extract_startup(const char* data, size_t length, char** username, char** database, char** appname)
+{
+   struct message msg = {0};
+   int ret;
+
+   free(*username);
+   free(*database);
+   free(*appname);
+
+   /* A copy of the exact length */
+   msg.data = malloc(length);
+   memcpy(msg.data, data, length);
+   msg.length = length;
+
+   ret = pgvictoria_extract_username_database(&msg, username, database, appname);
+
+   free(msg.data);
+
+   return ret;
+}
+
+MCTF_TEST(test_utils_extract_username_database)
+{
+   char* username = NULL;
+   char* database = NULL;
+   char* appname = NULL;
+
+   MCTF_ASSERT_INT_EQ(extract_startup(STARTUP("user\0alice\0database\0mydb\0application_name\0psql\0"), &username, &database, &appname), 0, cleanup, "all parameters");
+   MCTF_ASSERT_STR_EQ(username, "alice", cleanup, "username mismatch");
+   MCTF_ASSERT_STR_EQ(database, "mydb", cleanup, "database mismatch");
+   MCTF_ASSERT_STR_EQ(appname, "psql", cleanup, "appname mismatch");
+
+   MCTF_ASSERT_INT_EQ(extract_startup(STARTUP("user\0alice\0"), &username, &database, &appname), 0, cleanup, "only user");
+   MCTF_ASSERT_STR_EQ(username, "alice", cleanup, "username mismatch");
+   MCTF_ASSERT_STR_EQ(database, "alice", cleanup, "database should default to the username");
+   MCTF_ASSERT(username != database, cleanup, "database should be a copy");
+   MCTF_ASSERT_PTR_NULL(appname, cleanup, "appname should be NULL");
+
+   /* A value can have the name of a key */
+   MCTF_ASSERT_INT_EQ(extract_startup(STARTUP("database\0user\0user\0database\0application_name\0user\0"), &username, &database, &appname), 0, cleanup, "values named as keys");
+   MCTF_ASSERT_STR_EQ(username, "database", cleanup, "username mismatch");
+   MCTF_ASSERT_STR_EQ(database, "user", cleanup, "database mismatch");
+   MCTF_ASSERT_STR_EQ(appname, "user", cleanup, "appname mismatch");
+
+   /* The last one wins, and an empty value is kept */
+   MCTF_ASSERT_INT_EQ(extract_startup(STARTUP("user\0alice\0options\0\0user\0bob\0application_name\0\0"), &username, &database, &appname), 0, cleanup, "repeated user");
+   MCTF_ASSERT_STR_EQ(username, "bob", cleanup, "username mismatch");
+   MCTF_ASSERT_STR_EQ(database, "bob", cleanup, "database should default to the username");
+   MCTF_ASSERT_STR_EQ(appname, "", cleanup, "appname mismatch");
+
+cleanup:
+   free(username);
+   free(database);
+   free(appname);
+   MCTF_FINISH();
+}
+
+MCTF_TEST_NEGATIVE(test_utils_extract_username_database_invalid)
+{
+   static const struct
+   {
+      const char* data;
+      size_t length;
+      const char* name;
+   } invalid[] = {
+      {STARTUP("user\0alice\0database\0"), "database without a value"},
+      {STARTUP("user\0alice\0application_name\0"), "application_name without a value"},
+      {STARTUP("database\0mydb\0user\0"), "user without a value"},
+      {STARTUP("database\0mydb\0"), "no user"},
+      {STARTUP("application_name\0psql\0"), "no user and no database"},
+      {STARTUP("user\0\0"), "empty user"},
+      {STARTUP(""), "no parameters"},
+      {"\0\0\0\0\0\3\0\0", 8, "no final zero and no parameters"},
+      {"\0\0\0\0\0\3\0\0user\0alice", 19, "no final zero"},
+      {"\0\0\0\0\0\3\0\0user\0alic", 17, "value cut off"},
+      {STARTUP("user\0alice\0\0database\0mydb\0"), "parameters after the end"}};
+   char* username = NULL;
+   char* database = NULL;
+   char* appname = NULL;
+
+   for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
+   {
+      MCTF_ASSERT_INT_EQ(extract_startup(invalid[i].data, invalid[i].length, &username, &database, &appname), 1, cleanup, "%s should be rejected", invalid[i].name);
+      MCTF_ASSERT_PTR_NULL(username, cleanup, "username should be NULL");
+      MCTF_ASSERT_PTR_NULL(database, cleanup, "database should be NULL");
+      MCTF_ASSERT_PTR_NULL(appname, cleanup, "appname should be NULL");
+   }
+
+cleanup:
+   free(username);
+   free(database);
+   free(appname);
+   MCTF_FINISH();
+}
