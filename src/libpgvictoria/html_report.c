@@ -192,7 +192,7 @@ pgvictoria_generate_html_report(const char* output_html_path, int version, struc
    {
       xmlNodePtr scope_row = xmlNewChild(metadata_body, NULL, BAD_CAST "tr", NULL);
       xmlNewChild(scope_row, NULL, BAD_CAST "td", BAD_CAST scope_label);
-      xmlNewChild(scope_row, NULL, BAD_CAST "td", BAD_CAST scope_value);
+      xmlNewTextChild(scope_row, NULL, BAD_CAST "td", BAD_CAST scope_value);
    }
 
    char baseline_meta[128];
@@ -248,9 +248,9 @@ pgvictoria_generate_html_report(const char* output_html_path, int version, struc
 
       /* Append row to table */
       xmlNodePtr tr = xmlNewChild(tbody, NULL, BAD_CAST "tr", NULL);
-      xmlNewChild(tr, NULL, BAD_CAST "td", BAD_CAST disp_key);
-      xmlNewChild(tr, NULL, BAD_CAST "td", BAD_CAST def_val);
-      xmlNewChild(tr, NULL, BAD_CAST "td", BAD_CAST value);
+      xmlNewTextChild(tr, NULL, BAD_CAST "td", BAD_CAST disp_key);
+      xmlNewTextChild(tr, NULL, BAD_CAST "td", BAD_CAST def_val);
+      xmlNewTextChild(tr, NULL, BAD_CAST "td", BAD_CAST value);
       xmlNodePtr td_status = xmlNewChild(tr, NULL, BAD_CAST "td", NULL);
       xmlNodePtr span_badge = xmlNewChild(td_status, NULL, BAD_CAST "span", BAD_CAST status_text);
       xmlNewProp(span_badge, BAD_CAST "class", BAD_CAST badge_class);

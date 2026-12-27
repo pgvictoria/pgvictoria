@@ -545,6 +545,22 @@ cleanup:
    MCTF_FINISH();
 }
 
+/* Format: HTML keeps every '&' of a value and escapes it. */
+MCTF_TEST(test_report_html_ampersand)
+{
+   char* report = NULL;
+
+   int rc = run_file_report("html_ampersand", "archive_command = 'test ! -f /a/%f && cp %p /a/%f'\n",
+                            PGVICTORIA_OUTPUT_HTML, PGVICTORIA_REPORT_FULL, 18, &report);
+   MCTF_ASSERT_INT_EQ(rc, 0, cleanup);
+   MCTF_ASSERT_PTR_NONNULL(report, cleanup);
+   MCTF_ASSERT(strstr(report, "<td>test ! -f /a/%f &amp;&amp; cp %p /a/%f</td>") != NULL, cleanup);
+
+cleanup:
+   free(report);
+   MCTF_FINISH();
+}
+
 /* Parser: a single-quoted value is unquoted before comparison. */
 MCTF_TEST(test_report_quoted_value)
 {
