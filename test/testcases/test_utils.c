@@ -549,7 +549,6 @@ cleanup:
    free(res);
    MCTF_FINISH();
 }
-
 MCTF_TEST(test_utils_resolve_path)
 {
    char* resolved = NULL;
