@@ -29,6 +29,7 @@
 
 #include <mctf.h>
 #include <tscommon.h>
+#include <html_suggest.h>
 #include <report.h>
 #include <utils.h>
 #include <stdbool.h>
@@ -651,5 +652,51 @@ MCTF_TEST(test_report_empty_output_path)
 
 cleanup:
    unlink(conf_path);
+   MCTF_FINISH();
+}
+
+/* Regression (#134): max_wal_senders must emit a valid </pre> closing tag. */
+MCTF_TEST(test_html_suggest_max_wal_senders_closing_tag)
+{
+   char out_path[MAX_PATH];
+   char* html = NULL;
+   struct pgvictoria_suggest_item params;
+
+   memset(&params, 0, sizeof(params));
+   params.shared_buffers_val = 4;
+   params.shared_buffers_unit = "GB";
+   params.max_connections = 100;
+   params.effective_cache_size_val = 12;
+   params.effective_cache_size_unit = "GB";
+   params.maintenance_work_mem_val = 512;
+   params.maintenance_work_mem_unit = "MB";
+   params.min_wal_size = 1;
+   params.max_wal_size = 4;
+   params.wal_buffers_val = 16;
+   params.wal_buffers_unit = "MB";
+   params.default_statistics_target = 100;
+   params.huge_pages = PGVICTORIA_HUGE_PAGES_OFF;
+   params.wal_settings.wal_level = "replica";
+   params.wal_settings.max_wal_senders = 10;
+   params.autovacuum_max_workers = 3;
+   params.work_mem_val = 16;
+   params.work_mem_unit = "MB";
+   params.random_page_cost = 1.1;
+   params.effective_io_concurrency = -1;
+
+   pgvictoria_snprintf(out_path, sizeof(out_path), "%s/suggest_wal_senders.html", TEST_BASE_DIR);
+
+   MCTF_ASSERT_INT_EQ(pgvictoria_generate_html_suggest(out_path, &params), 0, cleanup);
+
+   html = read_whole_file(out_path);
+   MCTF_ASSERT_PTR_NONNULL(html, cleanup);
+   MCTF_ASSERT(strstr(html, "<pre>max_wal_senders = 10</pre>") != NULL, cleanup,
+               "HTML suggest must emit a valid </pre> closing tag for max_wal_senders");
+   MCTF_ASSERT(strstr(html, "/<pre>") == NULL, cleanup,
+               "HTML suggest must not emit malformed /<pre> tag");
+
+cleanup:
+   free(html);
+   unlink(out_path);
    MCTF_FINISH();
 }

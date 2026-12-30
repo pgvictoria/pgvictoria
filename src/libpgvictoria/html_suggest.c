@@ -76,7 +76,7 @@ pgvictoria_generate_html_suggest(const char* output_html_path, struct pgvictoria
    if (parameters->wal_settings.wal_level != NULL)
    {
       fprintf(f, " <pre>wal_level = %s</pre>\n", parameters->wal_settings.wal_level);
-      fprintf(f, " <pre>max_wal_senders = %d/<pre>\n", parameters->wal_settings.max_wal_senders);
+      fprintf(f, " <pre>max_wal_senders = %d</pre>\n", parameters->wal_settings.max_wal_senders);
    }
    if (parameters->jit != NULL)
    {
