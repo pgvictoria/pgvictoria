@@ -1,4 +1,4 @@
-# Copyright (C) 2026 The pgvictoria community
+# Copyright (C) 2027 The pgvictoria community
 #
 # Redistribution and use in source and binary forms, with or without modification,
 # are permitted provided that the following conditions are met:
@@ -99,7 +99,7 @@ def generate_header(config, version, filename):
     c_json = json_str.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n"\n   "')
 
     header = f"""/*
- * Copyright (C) 2026 The pgvictoria community
+ * Copyright (C) 2027 The pgvictoria community
  *
  * Redistribution and use in source and binary forms, with or without modification,
  * are permitted provided that the following conditions are met:

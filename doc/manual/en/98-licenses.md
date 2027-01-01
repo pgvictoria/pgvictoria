@@ -3,7 +3,7 @@
 # License
 
 ```
-Copyright (C) 2026 The pgvictoria community
+Copyright (C) 2027 The pgvictoria community
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions
