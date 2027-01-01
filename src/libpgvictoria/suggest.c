@@ -55,14 +55,6 @@
  */
 static int suggested_max_connections(enum pgvictoria_db_workload_type type);
 
-/**
- * Helper Function that tells which unit to use GB or MB
- * @param value The passed parameter value to calculate in bytes
- * @param unit The selected unit of passed parameter value
- * @return The converted value in GB or MB.
- */
-static uint64_t calculations_gb_or_mb_or_kb_unit(uint64_t value, const char **unit);
-
 static enum pgvictoria_disk_type detect_disk_type(const char *name);
 
 static enum pgvictoria_disk_type
@@ -624,7 +616,7 @@ suggested_effective_io_concurrency(enum pgvictoria_os_type os_type, enum pgvicto
    }
 }
 
-static uint64_t
+uint64_t
 calculations_gb_or_mb_or_kb_unit(uint64_t value, const char **unit)
 {
    uint64_t mb = 1024ULL * 1024ULL;
@@ -641,7 +633,7 @@ calculations_gb_or_mb_or_kb_unit(uint64_t value, const char **unit)
       return value / mb;
    }
 
-   *unit = "KB";
+   *unit = "kB";
    return value / 1024ULL;
 }
 
